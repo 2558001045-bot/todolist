@@ -14,18 +14,18 @@ import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
     private lateinit var authRepository: AuthRepository
-    private alteinit var sessionManager: SessionManager
+    private lateinit var sessionManager: SessionManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         LocalPreferences.applyTheme(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        sessionManager = sessionManager(this)
+        sessionManager = SessionManager(this)
         lifecycleScope.launch {
             val isLoggedIn = sessionManager.isLoggedIn.first()
             if (isLoggedIn){
-                val intent= Intent(this@MainActivity, activity_tareas::class.java)
+                val intent= Intent(this@MainActivity, TareasActivity::class.java)
                 startActivity(intent)
                 finish()
                 return@launch
