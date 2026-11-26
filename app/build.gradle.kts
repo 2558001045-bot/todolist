@@ -54,5 +54,9 @@ dependencies {
 
     //DataStore
     implementation(libs.androidx.datastore.preferences)
+
+    // Cliente HTTP para la API REST
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.converter.gson)
 }
 
