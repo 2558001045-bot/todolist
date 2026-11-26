@@ -15,12 +15,14 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.setPadding
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModelProvider
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -33,6 +35,7 @@ class TareasActivity : AppCompatActivity() {
     private lateinit var tvProgreso: TextView
     private lateinit var progressBar: ProgressBar
     private lateinit var tvVacio: TextView
+    private lateinit var appSettingsRepository: AppSettingsRepository
     private var filtroActual: EstadoTarea? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,6 +60,7 @@ class TareasActivity : AppCompatActivity() {
             this,
             TareasViewModel.Factory(TareaRepository(database))
         )[TareasViewModel::class.java]
+        appSettingsRepository = AppSettingsRepository(this)
 
         contenedorTareas = findViewById(R.id.contenedorTareas)
         tvProgreso = findViewById(R.id.tvProgresoTareas)
@@ -82,14 +86,17 @@ class TareasActivity : AppCompatActivity() {
                 viewModel.limpiarError()
             }
         }
-        viewModel.definirVisibilidadCompletadas(LocalPreferences.showCompleted(this))
+        lifecycleScope.launch {
+            appSettingsRepository.settings.collect { settings ->
+                viewModel.definirVisibilidadCompletadas(settings.showCompleted)
+            }
+        }
         viewModel.iniciar(correoUsuario)
     }
 
     override fun onResume() {
         super.onResume()
         if (::viewModel.isInitialized) {
-            viewModel.definirVisibilidadCompletadas(LocalPreferences.showCompleted(this))
             viewModel.refrescar()
         }
     }

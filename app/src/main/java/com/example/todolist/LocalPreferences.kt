@@ -59,6 +59,14 @@ object LocalPreferences {
         preferences(context).edit().putBoolean(KEY_SHOW_COMPLETED, enabled).apply()
     }
 
+    fun resetSettingsCache(context: Context) {
+        preferences(context).edit()
+            .remove(KEY_DARK_MODE)
+            .remove(KEY_SHOW_COMPLETED)
+            .apply()
+        applyTheme(context)
+    }
+
     private fun preferences(context: Context) =
         context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 }

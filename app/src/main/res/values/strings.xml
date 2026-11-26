@@ -1,3 +1,21 @@
 <resources>
-    <string name="app_name">todolist</string>
+    <string name="app_name">Lista de tareas</string>
+    <string name="settings_title">Configuración</string>
+    <string name="settings_section_preferences">PREFERENCIAS</string>
+    <string name="settings_dark_mode">Modo oscuro</string>
+    <string name="settings_notifications">Notificaciones</string>
+    <string name="settings_language">Idioma</string>
+    <string name="settings_section_tasks">TAREAS</string>
+    <string name="settings_show_completed">Mostrar tareas completadas</string>
+    <string name="settings_reset_defaults">Restablecer configuración</string>
+    <string name="settings_logout">CERRAR SESIÓN</string>
+    <string name="account_default">Mi cuenta</string>
+    <string name="account_profile">Perfil de la cuenta</string>
+    <string name="reset_settings_title">Restablecer configuración</string>
+    <string name="reset_settings_message">Se restaurarán las preferencias predeterminadas. Tu sesión y tus tareas no se modificarán.</string>
+    <string name="settings_save_error">No se pudo guardar la configuración.</string>
+    <string-array name="settings_languages">
+        <item>Español</item>
+        <item>English</item>
+    </string-array>
 </resources>

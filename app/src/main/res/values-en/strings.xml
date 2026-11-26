@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">To-do list</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_preferences">PREFERENCES</string>
+    <string name="settings_dark_mode">Dark mode</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_section_tasks">TASKS</string>
+    <string name="settings_show_completed">Show completed tasks</string>
+    <string name="settings_reset_defaults">Reset settings</string>
+    <string name="settings_logout">LOG OUT</string>
+    <string name="account_default">My account</string>
+    <string name="account_profile">Account profile</string>
+    <string name="reset_settings_title">Reset settings</string>
+    <string name="reset_settings_message">Default preferences will be restored. Your session and tasks will not be changed.</string>
+    <string name="settings_save_error">Could not save settings.</string>
+    <string-array name="settings_languages">
+        <item>Español</item>
+        <item>English</item>
+    </string-array>
+</resources>

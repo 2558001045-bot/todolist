@@ -6,30 +6,20 @@ import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
-import com.example.todolist.core.SessionManager
 import com.google.android.material.textfield.TextInputEditText
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
     private lateinit var authRepository: AuthRepository
-    private lateinit var sessionManager: SessionManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         LocalPreferences.applyTheme(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        sessionManager = SessionManager(this)
-        lifecycleScope.launch {
-            val isLoggedIn = sessionManager.isLoggedIn.first()
-            if (isLoggedIn){
-                val intent= Intent(this@MainActivity, TareasActivity::class.java)
-                startActivity(intent)
-                finish()
-                return@launch
-            }
+        if (!LocalPreferences.email(this).isNullOrBlank()) {
+            startActivity(Intent(this, TareasActivity::class.java))
+            finish()
+            return
         }
 
         val etCorreo = findViewById<TextInputEditText>(R.id.etCorreoLogin)
