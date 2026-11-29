@@ -4,59 +4,32 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
-import retrofit2.http.Header
+import retrofit2.http.PATCH
 import retrofit2.http.POST
-import retrofit2.http.PUT
 import retrofit2.http.Path
 
 interface TodoApiService {
-    @POST("auth/register")
-    suspend fun registrar(
-        @Body request: RegistroUsuarioRequest
-    ): Response<SesionApiResponse>
+    @POST("users")
+    suspend fun registrar(@Body request: RegistroUsuarioRequest): Response<UsuarioApi>
+
+    @GET("users")
+    suspend fun obtenerUsuarios(): Response<List<UsuarioApi>>
 
     @POST("auth/login")
-    suspend fun iniciarSesion(
-        @Body request: InicioSesionRequest
-    ): Response<SesionApiResponse>
+    suspend fun iniciarSesion(@Body request: InicioSesionRequest): Response<InicioSesionResponse>
 
-    @GET("users/me")
-    suspend fun obtenerUsuario(
-        @Header("Authorization") authorization: String
-    ): Response<UsuarioApi>
-
-    @PUT("users/me")
-    suspend fun actualizarUsuario(
-        @Header("Authorization") authorization: String,
-        @Body request: ActualizarUsuarioRequest
-    ): Response<UsuarioApi>
-
-    @DELETE("users/me")
-    suspend fun eliminarUsuario(
-        @Header("Authorization") authorization: String
-    ): Response<Unit>
-
-    @GET("tasks")
-    suspend fun obtenerTareas(
-        @Header("Authorization") authorization: String
-    ): Response<List<TareaApi>>
+    @GET("users/{id}/tasks")
+    suspend fun obtenerTareas(@Path("id") userId: String): Response<List<TareaApi>>
 
     @POST("tasks")
-    suspend fun crearTarea(
-        @Header("Authorization") authorization: String,
-        @Body request: GuardarTareaRequest
-    ): Response<TareaApi>
+    suspend fun crearTarea(@Body request: GuardarTareaRequest): Response<TareaApi>
 
-    @PUT("tasks/{id}")
+    @PATCH("tasks/{id}")
     suspend fun actualizarTarea(
-        @Header("Authorization") authorization: String,
-        @Path("id") id: Int,
+        @Path("id") id: String,
         @Body request: GuardarTareaRequest
     ): Response<TareaApi>
 
     @DELETE("tasks/{id}")
-    suspend fun eliminarTarea(
-        @Header("Authorization") authorization: String,
-        @Path("id") id: Int
-    ): Response<Unit>
+    suspend fun eliminarTarea(@Path("id") id: String): Response<Unit>
 }

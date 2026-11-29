@@ -20,7 +20,7 @@ class TareasViewModel(private val repository: TareaRepository) : ViewModel() {
 
     fun iniciar(correoUsuario: String) {
         correo = correoUsuario.trim().lowercase(Locale.ROOT)
-        actualizarLista()
+        sincronizarLista()
     }
 
     fun filtrarPor(estado: EstadoTarea?) {
@@ -57,7 +57,7 @@ class TareasViewModel(private val repository: TareaRepository) : ViewModel() {
     }
 
     fun refrescar() {
-        actualizarLista()
+        sincronizarLista()
     }
 
     fun limpiarError() {
@@ -79,6 +79,26 @@ class TareasViewModel(private val repository: TareaRepository) : ViewModel() {
                 .onFailure {
                     mutableTareas.value = emptyList()
                     mutableError.value = it.message ?: "No se pudieron cargar las tareas."
+                }
+        }
+    }
+
+    private fun sincronizarLista() {
+        if (correo.isBlank()) {
+            mutableTareas.value = emptyList()
+            return
+        }
+        repository.sincronizar(
+            correo,
+            mostrarCompletadas,
+            filtroEstado,
+            busqueda,
+            orden
+        ) { result ->
+            result.onSuccess { mutableTareas.value = it }
+                .onFailure {
+                    mutableError.value = it.message ?: "No se pudieron sincronizar las tareas."
+                    actualizarLista()
                 }
         }
     }

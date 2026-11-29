@@ -14,13 +14,15 @@ object LocalPreferences {
     private const val PREFERENCES = "preferencias_todolist"
     private const val KEY_EMAIL = "correo_sesion"
     private const val KEY_NAME = "nombre_sesion"
+    private const val KEY_USER_ID = "id_usuario_servidor"
     private const val KEY_DARK_MODE = "modo_oscuro"
     private const val KEY_SHOW_COMPLETED = "mostrar_completadas"
 
-    fun saveSession(context: Context, user: UsuarioEntity) {
+    fun saveSession(context: Context, email: String, name: String, userId: String) {
         preferences(context).edit()
-            .putString(KEY_EMAIL, user.correo)
-            .putString(KEY_NAME, user.nombre)
+            .putString(KEY_EMAIL, email)
+            .putString(KEY_NAME, name)
+            .putString(KEY_USER_ID, userId)
             .apply()
     }
 
@@ -28,6 +30,7 @@ object LocalPreferences {
         preferences(context).edit()
             .remove(KEY_EMAIL)
             .remove(KEY_NAME)
+            .remove(KEY_USER_ID)
             .apply()
     }
 
@@ -36,6 +39,9 @@ object LocalPreferences {
 
     fun name(context: Context): String? =
         preferences(context).getString(KEY_NAME, null)
+
+    fun userId(context: Context): String? =
+        preferences(context).getString(KEY_USER_ID, null)
 
     fun isDarkMode(context: Context): Boolean =
         preferences(context).getBoolean(KEY_DARK_MODE, false)
