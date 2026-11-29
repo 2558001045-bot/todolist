@@ -1,51 +1,40 @@
 package com.example.todolist.api
 
 data class UsuarioApi(
-    val id: Int,
-    val nombre: String,
-    val correo: String
+    val id: String,
+    val name: String,
+    val email: String,
+    val photoUrl: String? = null
 )
 
 data class RegistroUsuarioRequest(
-    val nombre: String,
-    val correo: String,
-    val contrasena: String
+    val name: String,
+    val email: String,
+    val password: String,
+    val photoUrl: String = ""
 )
 
 data class InicioSesionRequest(
-    val correo: String,
-    val contrasena: String
+    val name: String,
+    val password: String
 )
 
-data class ActualizarUsuarioRequest(
-    val nombre: String,
-    val correo: String
-)
-
-data class SesionApiResponse(
-    val usuario: UsuarioApi,
-    val token: String
+data class InicioSesionResponse(
+    val success: Boolean,
+    val access: String? = null
 )
 
 data class TareaApi(
-    val id: Int,
-    val titulo: String,
-    val fechaHora: String,
-    val completada: Boolean,
-    val estado: String,
-    val prioridad: String,
-    val categoria: String
+    val id: String,
+    val title: String,
+    val userId: String,
+    val description: String? = null,
+    val completed: Boolean = false
 )
 
 data class GuardarTareaRequest(
-    val titulo: String,
-    val fechaHora: String,
-    val estado: String,
-    val prioridad: String,
-    val categoria: String
-)
-
-data class ErrorApiResponse(
-    val codigo: String? = null,
-    val mensaje: String? = null
+    val title: String,
+    val userId: String? = null,
+    val description: String? = null,
+    val completed: Boolean? = null
 )

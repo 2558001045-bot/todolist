@@ -21,7 +21,7 @@ class RegistroActivity : AppCompatActivity() {
         val passwordField = findViewById<TextInputEditText>(R.id.etPasswordRegistro)
         val registerButton = findViewById<Button>(R.id.btnCompletarRegistro)
         val backButton = findViewById<TextView>(R.id.tvVolverLogin)
-        authRepository = AuthRepository(AppDatabase.obtenerBaseDatos(this))
+        authRepository = AuthRepository()
 
         registerButton.setOnClickListener {
             val name = nameField.text?.toString().orEmpty()
@@ -37,7 +37,7 @@ class RegistroActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@registrar
                 registerButton.isEnabled = true
                 result.onSuccess { user ->
-                    LocalPreferences.saveSession(this, user)
+                    LocalPreferences.saveSession(this, user.email, user.name, user.id)
                     Toast.makeText(this, "Cuenta creada correctamente", Toast.LENGTH_SHORT).show()
                     startActivity(Intent(this, TareasActivity::class.java))
                     finish()

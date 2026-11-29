@@ -16,7 +16,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        if (!LocalPreferences.email(this).isNullOrBlank()) {
+        if (!LocalPreferences.email(this).isNullOrBlank() &&
+            !LocalPreferences.userId(this).isNullOrBlank()
+        ) {
             startActivity(Intent(this, TareasActivity::class.java))
             finish()
             return
@@ -26,7 +28,7 @@ class MainActivity : AppCompatActivity() {
         val etPassword = findViewById<TextInputEditText>(R.id.etPasswordLogin)
         val btnIniciar = findViewById<Button>(R.id.btnIniciarSesion)
         val tvIrARegistro = findViewById<TextView>(R.id.tvIrARegistro)
-        authRepository = AuthRepository(AppDatabase.obtenerBaseDatos(this))
+        authRepository = AuthRepository()
 
         btnIniciar.setOnClickListener {
             val correo = etCorreo.text.toString().trim()
@@ -39,20 +41,12 @@ class MainActivity : AppCompatActivity() {
                     if (isFinishing || isDestroyed) return@autenticar
                     btnIniciar.isEnabled = true
                     result.onSuccess { user ->
-                        if (user != null) {
-                            LocalPreferences.saveSession(this, user)
-                            startActivity(Intent(this, TareasActivity::class.java))
-                        } else {
-                            Toast.makeText(
-                                this,
-                                "Correo o contraseña incorrectos. Si aún no tienes cuenta, regístrate.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
+                        LocalPreferences.saveSession(this, user.email, user.name, user.id)
+                        startActivity(Intent(this, TareasActivity::class.java))
                     }.onFailure {
                         Toast.makeText(
                             this,
-                            it.message ?: "No se pudo iniciar sesión.",
+                            it.message ?: "No se pudo iniciar sesión. Si aún no tienes cuenta, regístrate.",
                             Toast.LENGTH_LONG
                         ).show()
                     }

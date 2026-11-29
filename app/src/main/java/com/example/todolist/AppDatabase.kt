@@ -40,7 +40,8 @@ data class TareaEntity(
     val categoria: String,
     val propietarioEmail: String?,
     @ColumnInfo(defaultValue = "0")
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val serverId: String? = null
 )
 
 enum class EstadoTarea {
@@ -85,8 +86,23 @@ interface TareaDao {
         orden: String
     ): List<TareaEntity>
 
+    @Query("SELECT * FROM tabla_tareas WHERE propietarioEmail = :correo")
+    fun tareasDeUsuario(correo: String): List<TareaEntity>
+
+    @Query("SELECT * FROM tabla_tareas WHERE id = :id AND propietarioEmail = :correo LIMIT 1")
+    fun buscarTarea(id: Int, correo: String): TareaEntity?
+
+    @Query("DELETE FROM tabla_tareas WHERE propietarioEmail = :correo AND serverId IS NOT NULL")
+    fun eliminarTareasRemotas(correo: String)
+
     @Insert
     fun insertarTarea(tarea: TareaEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun guardarTarea(tarea: TareaEntity)
+
+    @Query("DELETE FROM tabla_tareas WHERE id = :id AND propietarioEmail = :correo")
+    fun eliminarTareaLocal(id: Int, correo: String): Int
 
     @Query(
         """
@@ -135,11 +151,14 @@ interface UsuarioDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     fun insertar(usuario: UsuarioEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertarUsuarioRemoto(usuario: UsuarioEntity): Long
+
     @Query("DELETE FROM usuarios WHERE correo = :correo")
     fun eliminarPorCorreo(correo: String): Int
 }
 
-@Database(entities = [TareaEntity::class, UsuarioEntity::class], version = 4, exportSchema = false)
+@Database(entities = [TareaEntity::class, UsuarioEntity::class], version = 5, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun tareaDao(): TareaDao
     abstract fun usuarioDao(): UsuarioDao
@@ -236,6 +255,12 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tabla_tareas ADD COLUMN serverId TEXT")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -282,7 +307,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "db_todolist"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .addCallback(integrityCallback)
                     .build()
                 INSTANCE = instance

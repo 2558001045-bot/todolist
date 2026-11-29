@@ -1,20 +1,27 @@
 package com.example.todolist
 
-import android.database.sqlite.SQLiteConstraintException
 import android.os.Handler
 import android.os.Looper
 import android.util.Patterns
+import com.example.todolist.api.InicioSesionRequest
+import com.example.todolist.api.RegistroUsuarioRequest
+import com.example.todolist.api.TodoApiRepository
+import com.example.todolist.api.UsuarioApi
+import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlinx.coroutines.runBlocking
 
-class AuthRepository(private val database: AppDatabase) {
+class AuthRepository(
+    private val api: TodoApiRepository = TodoApiRepository()
+) {
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     fun autenticar(
         correo: String,
         password: CharArray,
-        callback: (Result<UsuarioEntity?>) -> Unit
+        callback: (Result<UsuarioApi>) -> Unit
     ) {
         executor.execute {
             val result = try {
@@ -23,13 +30,19 @@ class AuthRepository(private val database: AppDatabase) {
                     require(Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
                         "Ingresa un correo válido."
                     }
-                    require(password.size <= 128) {
-                        "La contraseña no puede superar 128 caracteres."
+                    require(password.isNotEmpty() && password.size <= 128) {
+                        "La contraseña no es válida."
                     }
-                    val user = database.usuarioDao().buscarPorCorreo(email)
-                    if (user != null &&
-                        LocalPasswordHasher.verify(password, user.contrasenaSalt, user.contrasenaHash)
-                    ) user else null
+                    runBlocking {
+                        val user = api.obtenerUsuarios().singleOrNull {
+                            it.email.trim().equals(email, ignoreCase = true)
+                        } ?: throw IOException("Correo o contraseña incorrectos.")
+                        val login = api.iniciarSesion(
+                            InicioSesionRequest(name = user.name, password = String(password))
+                        )
+                        if (!login.success) throw IOException("Correo o contraseña incorrectos.")
+                        user
+                    }
                 }
             } finally {
                 password.fill('\u0000')
@@ -42,7 +55,7 @@ class AuthRepository(private val database: AppDatabase) {
         nombre: String,
         correo: String,
         password: CharArray,
-        callback: (Result<UsuarioEntity>) -> Unit
+        callback: (Result<UsuarioApi>) -> Unit
     ) {
         executor.execute {
             val result = try {
@@ -56,20 +69,15 @@ class AuthRepository(private val database: AppDatabase) {
                     }
                     require(password.size >= 8) { "La contraseña debe tener al menos 8 caracteres." }
                     require(password.size <= 128) { "La contraseña no puede superar 128 caracteres." }
-
-                    val (salt, hash) = LocalPasswordHasher.create(password)
-                    val user = UsuarioEntity(
-                        nombre = name,
-                        correo = email,
-                        contrasenaSalt = salt,
-                        contrasenaHash = hash
-                    )
-                    val id = try {
-                        database.usuarioDao().insertar(user)
-                    } catch (_: SQLiteConstraintException) {
-                        throw IllegalArgumentException("Ya existe una cuenta con ese correo.")
+                    runBlocking {
+                        api.registrar(
+                            RegistroUsuarioRequest(
+                                name = name,
+                                email = email,
+                                password = String(password)
+                            )
+                        )
                     }
-                    user.copy(id = id.toInt())
                 }
             } finally {
                 password.fill('\u0000')
