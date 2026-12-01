@@ -5,6 +5,10 @@ import android.os.Looper
 import com.example.todolist.api.GuardarTareaRequest
 import com.example.todolist.api.TareaApi
 import com.example.todolist.api.TodoApiRepository
+import java.text.DateFormat
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlinx.coroutines.runBlocking
@@ -76,7 +80,11 @@ class TareaRepository(
                         GuardarTareaRequest(
                             title = tarea.titulo.trim(),
                             userId = serverUserId,
-                            completed = tarea.estado == EstadoTarea.COMPLETADA.name
+                            completed = tarea.completada,
+                            fechaHora = fechaHoraIso(tarea.fechaHora),
+                            estado = tarea.estado,
+                            prioridad = tarea.prioridad,
+                            categoria = tarea.categoria.trim()
                         )
                     )
                 }
@@ -101,7 +109,11 @@ class TareaRepository(
                             serverId,
                             GuardarTareaRequest(
                                 title = tarea.titulo.trim(),
-                                completed = tarea.estado == EstadoTarea.COMPLETADA.name
+                                completed = tarea.completada,
+                                fechaHora = fechaHoraIso(tarea.fechaHora),
+                                estado = tarea.estado,
+                                prioridad = tarea.prioridad,
+                                categoria = tarea.categoria.trim()
                             )
                         )
                     }
@@ -172,23 +184,63 @@ class TareaRepository(
         )
     }
 
+    private fun fechaHoraIso(value: String): String {
+        val trimmed = value.trim()
+        if (trimmed.isEmpty()) return ""
+        if (ISO_DATE_TIME.matches(trimmed)) return trimmed
+
+        val date = sequenceOf(
+            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT),
+            DateFormat.getDateInstance(DateFormat.SHORT),
+            SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
+        ).mapNotNull { format ->
+            val position = ParsePosition(0)
+            format.parse(trimmed, position)?.takeIf { position.index == trimmed.length }
+        }.firstOrNull() ?: throw IllegalArgumentException(
+            "La fecha de la tarea no se puede convertir a ISO 8601."
+        )
+        return SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(date)
+    }
+
     private fun TareaApi.toLocalTask(correo: String, cached: TareaEntity?): TareaEntity {
+        val estadoRemoto = estado?.takeIf { value ->
+            EstadoTarea.entries.any { it.name == value.uppercase(Locale.ROOT) }
+        }?.uppercase(Locale.ROOT)
+        val prioridadLocal = when (prioridad?.uppercase(Locale.ROOT)) {
+            "ALTA" -> "Alta"
+            "MEDIA" -> "Media"
+            "BAJA" -> "Baja"
+            else -> null
+        }
         val status = when {
-            completed -> EstadoTarea.COMPLETADA.name
+            completed == true || estadoRemoto == EstadoTarea.COMPLETADA.name ->
+                EstadoTarea.COMPLETADA.name
+            estadoRemoto != null -> estadoRemoto
+            completed == false && cached?.estado == EstadoTarea.COMPLETADA.name ->
+                EstadoTarea.PENDIENTE.name
             cached?.estado == EstadoTarea.EN_PROGRESO.name -> EstadoTarea.EN_PROGRESO.name
+            cached?.estado == EstadoTarea.COMPLETADA.name -> EstadoTarea.COMPLETADA.name
             else -> EstadoTarea.PENDIENTE.name
         }
         return TareaEntity(
             id = cached?.id ?: 0,
             titulo = title,
-            fechaHora = cached?.fechaHora ?: "",
-            completada = completed,
+            fechaHora = fechaHora?.takeIf(String::isNotBlank) ?: cached?.fechaHora ?: "",
+            completada = status == EstadoTarea.COMPLETADA.name,
             estado = status,
-            prioridad = cached?.prioridad ?: "Media",
-            categoria = cached?.categoria ?: "General",
+            prioridad = prioridadLocal ?: cached?.prioridad ?: "Media",
+            categoria = categoria?.takeIf(String::isNotBlank)
+                ?: cached?.categoria?.takeIf(String::isNotBlank)
+                ?: "General",
             propietarioEmail = correo,
             createdAt = cached?.createdAt ?: System.currentTimeMillis(),
             serverId = id
+        )
+    }
+
+    private companion object {
+        val ISO_DATE_TIME = Regex(
+            """\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?"""
         )
     }
 }

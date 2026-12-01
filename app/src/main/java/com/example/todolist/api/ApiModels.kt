@@ -20,8 +20,7 @@ data class InicioSesionRequest(
 )
 
 data class InicioSesionResponse(
-    val success: Boolean,
-    val access: String? = null
+    val success: Boolean
 )
 
 data class TareaApi(
@@ -29,12 +28,20 @@ data class TareaApi(
     val title: String,
     val userId: String,
     val description: String? = null,
-    val completed: Boolean = false
+    val completed: Boolean? = null,
+    val fechaHora: String? = null,
+    val estado: String? = null,
+    val prioridad: String? = null,
+    val categoria: String? = null
 )
 
 data class GuardarTareaRequest(
     val title: String,
     val userId: String? = null,
     val description: String? = null,
-    val completed: Boolean? = null
+    val completed: Boolean? = null,
+    val fechaHora: String? = null,
+    val estado: String? = null,
+    val prioridad: String? = null,
+    val categoria: String? = null
 )
