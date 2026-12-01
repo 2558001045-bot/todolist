@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -167,6 +168,7 @@ class TareaDaoInstrumentedTest {
             val user = registered?.getOrThrow() ?: throw AssertionError("El registro no devolvió usuario.")
             assertEquals("ana@example.com", user.email)
             assertEquals("user-ana", user.id)
+            assertEquals("", service.registrationRequest?.photoUrl)
 
             var authentication: Result<UsuarioApi>? = null
             val loginLatch = CountDownLatch(1)
@@ -220,6 +222,12 @@ class TareaDaoInstrumentedTest {
             val local = database.tareaDao().tareasDeUsuario(email).single()
             assertEquals("task-1", local.serverId)
             assertEquals("user-ana", service.createdTaskRequest?.userId)
+            assertTrue(service.createdTaskRequest?.fechaHora?.matches(
+                Regex("""2026-11-28T\d{2}:\d{2}:\d{2}\.\d{3}(?:Z|[+-]\d{2}:\d{2})""")
+            ) == true)
+            assertEquals(EstadoTarea.PENDIENTE.name, service.createdTaskRequest?.estado)
+            assertEquals("Alta", service.createdTaskRequest?.prioridad)
+            assertEquals("Escuela", service.createdTaskRequest?.categoria)
             assertEquals("Entregar proyecto", service.serverTasks.single().title)
 
             var updated: Result<Unit>? = null
@@ -236,6 +244,10 @@ class TareaDaoInstrumentedTest {
             }
             assertTrue(updateLatch.await(10, TimeUnit.SECONDS))
             updated?.getOrThrow()
+            assertEquals(service.createdTaskRequest?.fechaHora, service.updatedTaskRequest?.fechaHora)
+            assertEquals(EstadoTarea.COMPLETADA.name, service.updatedTaskRequest?.estado)
+            assertEquals("Alta", service.updatedTaskRequest?.prioridad)
+            assertEquals("Escuela", service.updatedTaskRequest?.categoria)
 
             var synchronized: Result<List<TareaEntity>>? = null
             val syncLatch = CountDownLatch(1)
@@ -247,9 +259,23 @@ class TareaDaoInstrumentedTest {
             val syncedTask = synchronized?.getOrThrow()?.single()
             assertEquals("Proyecto entregado", syncedTask?.titulo)
             assertEquals(EstadoTarea.COMPLETADA.name, syncedTask?.estado)
-            assertEquals("2026-11-28", syncedTask?.fechaHora)
+            assertEquals(service.createdTaskRequest?.fechaHora, syncedTask?.fechaHora)
             assertEquals("Alta", syncedTask?.prioridad)
             assertEquals("Escuela", syncedTask?.categoria)
+
+            service.includeTaskMetadata = false
+            var legacySynchronized: Result<List<TareaEntity>>? = null
+            val legacySyncLatch = CountDownLatch(1)
+            repository.sincronizar(email, true, null, "", OrdenTareas.RECIENTES) {
+                legacySynchronized = it
+                legacySyncLatch.countDown()
+            }
+            assertTrue(legacySyncLatch.await(10, TimeUnit.SECONDS))
+            val legacyTask = legacySynchronized?.getOrThrow()?.single()
+            assertEquals(EstadoTarea.COMPLETADA.name, legacyTask?.estado)
+            assertEquals(service.createdTaskRequest?.fechaHora, legacyTask?.fechaHora)
+            assertEquals("Alta", legacyTask?.prioridad)
+            assertEquals("Escuela", legacyTask?.categoria)
 
             var deleted: Result<Unit>? = null
             val deleteLatch = CountDownLatch(1)
@@ -266,14 +292,60 @@ class TareaDaoInstrumentedTest {
         }
     }
 
+    @Test
+    fun serverDefaultsAreMappedToValidLocalTaskValues() {
+        val service = FakeTodoApiService().apply {
+            serverTasks.add(
+                TareaApi(
+                    id = "task-default",
+                    title = "Tarea remota",
+                    userId = "user-ana",
+                    completed = false,
+                    fechaHora = "",
+                    estado = EstadoTarea.PENDIENTE.name,
+                    prioridad = "MEDIA",
+                    categoria = ""
+                )
+            )
+        }
+        val repository = TareaRepository(database, "user-ana", TodoApiRepository(service))
+        var result: Result<List<TareaEntity>>? = null
+        val latch = CountDownLatch(1)
+        try {
+            repository.sincronizar(
+                "ana@example.com",
+                true,
+                null,
+                "",
+                OrdenTareas.RECIENTES
+            ) {
+                result = it
+                latch.countDown()
+            }
+            assertTrue(latch.await(10, TimeUnit.SECONDS))
+            val task = result?.getOrThrow()?.single()
+            assertEquals("Media", task?.prioridad)
+            assertEquals("General", task?.categoria)
+            assertEquals("", task?.fechaHora)
+            assertEquals(EstadoTarea.PENDIENTE.name, task?.estado)
+            assertFalse(task?.completada ?: true)
+        } finally {
+            repository.close()
+        }
+    }
+
     private class FakeTodoApiService : TodoApiService {
         var user = UsuarioApi("user-ana", "Ana Torres", "ana@example.com")
         var loginRequest: InicioSesionRequest? = null
         var loginSuccess = true
+        var registrationRequest: RegistroUsuarioRequest? = null
         val serverTasks = mutableListOf<TareaApi>()
         var createdTaskRequest: GuardarTareaRequest? = null
+        var updatedTaskRequest: GuardarTareaRequest? = null
+        var includeTaskMetadata = true
 
         override suspend fun registrar(request: RegistroUsuarioRequest): Response<UsuarioApi> {
+            registrationRequest = request
             user = UsuarioApi("user-ana", request.name, request.email, request.photoUrl)
             return Response.success(user)
         }
@@ -289,7 +361,14 @@ class TareaDaoInstrumentedTest {
         }
 
         override suspend fun obtenerTareas(userId: String): Response<List<TareaApi>> =
-            Response.success(serverTasks.toList())
+            Response.success(serverTasks.map { task ->
+                if (includeTaskMetadata) task else task.copy(
+                    fechaHora = null,
+                    estado = null,
+                    prioridad = null,
+                    categoria = null
+                )
+            })
 
         override suspend fun crearTarea(request: GuardarTareaRequest): Response<TareaApi> {
             createdTaskRequest = request
@@ -299,7 +378,11 @@ class TareaDaoInstrumentedTest {
                     title = request.title,
                     userId = request.userId.orEmpty(),
                     description = request.description,
-                    completed = request.completed ?: false
+                    completed = request.completed,
+                    fechaHora = request.fechaHora,
+                    estado = request.estado,
+                    prioridad = request.prioridad,
+                    categoria = request.categoria
                 ).also(serverTasks::add)
             )
         }
@@ -309,9 +392,14 @@ class TareaDaoInstrumentedTest {
             request: GuardarTareaRequest
         ): Response<TareaApi> {
             val index = serverTasks.indexOfFirst { it.id == id }
+            updatedTaskRequest = request
             val updated = serverTasks[index].copy(
                 title = request.title,
-                completed = request.completed ?: serverTasks[index].completed
+                completed = request.completed,
+                fechaHora = request.fechaHora,
+                estado = request.estado,
+                prioridad = request.prioridad,
+                categoria = request.categoria
             )
             serverTasks[index] = updated
             return Response.success(updated)
