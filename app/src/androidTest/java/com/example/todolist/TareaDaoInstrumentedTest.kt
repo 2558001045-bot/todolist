@@ -2,6 +2,7 @@ package com.example.todolist
 
 import android.content.Context
 import android.database.sqlite.SQLiteConstraintException
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -50,8 +51,6 @@ class TareaDaoInstrumentedTest {
 
     @Test
     fun taskQuerySearchAndFiltersAreScopedToTheSignedInUser() {
-        createUser("ana@example.com")
-        createUser("luis@example.com")
         insertTask("Diseñar prototipo", "ana@example.com", EstadoTarea.EN_PROGRESO, "Alta", 10)
         insertTask("Leer diseño", "ana@example.com", EstadoTarea.PENDIENTE, "Media", 20)
         insertTask("Diseñar reporte", "luis@example.com", EstadoTarea.PENDIENTE, "Alta", 30)
@@ -78,8 +77,6 @@ class TareaDaoInstrumentedTest {
 
     @Test
     fun updatesAndDeletesCannotChangeAnotherUsersTasks() {
-        createUser("ana@example.com")
-        createUser("luis@example.com")
         val taskId = insertTask(
             "Tarea privada",
             "ana@example.com",
@@ -106,31 +103,113 @@ class TareaDaoInstrumentedTest {
     }
 
     @Test
-    fun tasksRequireAnExistingOwnerAndAreRemovedWithThatAccount() {
-        createUser("ana@example.com")
-        try {
-            insertTask("Sin usuario", "inexistente@example.com", EstadoTarea.PENDIENTE, "Baja", 1)
-            throw AssertionError("La base debe rechazar propietarios inexistentes.")
-        } catch (_: SQLiteConstraintException) {
-            // Expected: the owner foreign key rejects this row.
-        }
-
-        insertTask("Tarea de Ana", "ana@example.com", EstadoTarea.PENDIENTE, "Baja", 1)
-        assertEquals(1, database.usuarioDao().eliminarPorCorreo("ana@example.com"))
-        assertTrue(
-            database.tareaDao().buscarTareas(
-                "ana@example.com",
-                true,
-                null,
-                "",
-                OrdenTareas.RECIENTES.name
-            ).isEmpty()
+    fun tasksCanBeCachedWithoutPersistingLocalAccounts() {
+        insertTask("Tarea del servidor", "ana@example.com", EstadoTarea.PENDIENTE, "Baja", 1)
+        val cachedTasks = database.tareaDao().buscarTareas(
+            "ana@example.com",
+            true,
+            null,
+            "",
+            OrdenTareas.RECIENTES.name
         )
+        assertEquals("Tarea del servidor", cachedTasks.single().titulo)
+        val users = database.openHelper.readableDatabase.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'usuarios'"
+        )
+        try {
+            assertFalse(users.moveToFirst())
+        } finally {
+            users.close()
+        }
+    }
+
+    @Test
+    fun migrationRemovesLocalAccountsAndPreservesCachedTasks() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "db_todolist_migration_test"
+        context.deleteDatabase(databaseName)
+        val databaseFile = context.getDatabasePath(databaseName)
+        databaseFile.parentFile?.mkdirs()
+        val oldDatabase = SQLiteDatabase.openOrCreateDatabase(databaseFile, null)
+        oldDatabase.execSQL(
+            """
+            CREATE TABLE usuarios (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                nombre TEXT NOT NULL,
+                correo TEXT NOT NULL,
+                contrasenaSalt TEXT NOT NULL,
+                contrasenaHash TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        oldDatabase.execSQL("CREATE UNIQUE INDEX index_usuarios_correo ON usuarios(correo)")
+        oldDatabase.execSQL(
+            """
+            CREATE TABLE tabla_tareas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                titulo TEXT NOT NULL,
+                fechaHora TEXT NOT NULL,
+                completada INTEGER NOT NULL,
+                estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+                prioridad TEXT NOT NULL,
+                categoria TEXT NOT NULL,
+                propietarioEmail TEXT,
+                createdAt INTEGER NOT NULL DEFAULT 0,
+                serverId TEXT,
+                FOREIGN KEY(propietarioEmail) REFERENCES usuarios(correo) ON UPDATE NO ACTION
+                    ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        oldDatabase.execSQL(
+            "CREATE INDEX index_tabla_tareas_propietarioEmail_estado_createdAt " +
+                "ON tabla_tareas(propietarioEmail, estado, createdAt)"
+        )
+        oldDatabase.execSQL(
+            "INSERT INTO usuarios (nombre, correo, contrasenaSalt, contrasenaHash) " +
+                "VALUES ('Ana', 'ana@example.com', 'salt', 'hash')"
+        )
+        oldDatabase.execSQL(
+            """
+            INSERT INTO tabla_tareas
+                (id, titulo, fechaHora, completada, estado, prioridad, categoria,
+                 propietarioEmail, createdAt, serverId)
+            VALUES
+                (7, 'Tarea conservada', '', 0, 'PENDIENTE', 'Media', 'General',
+                 'ana@example.com', 123, 'server-task-7')
+            """.trimIndent()
+        )
+        oldDatabase.version = 5
+        oldDatabase.close()
+
+        val migratedDatabase = Room.databaseBuilder(
+            context,
+            AppDatabase::class.java,
+            databaseName
+        ).addMigrations(*AppDatabase.migrations())
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val task = migratedDatabase.tareaDao().buscarTarea(7, "ana@example.com")
+            assertEquals("Tarea conservada", task?.titulo)
+            assertEquals("server-task-7", task?.serverId)
+            assertEquals(123L, task?.createdAt)
+            val users = migratedDatabase.openHelper.readableDatabase.query(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'usuarios'"
+            )
+            try {
+                assertFalse(users.moveToFirst())
+            } finally {
+                users.close()
+            }
+        } finally {
+            migratedDatabase.close()
+            context.deleteDatabase(databaseName)
+        }
     }
 
     @Test
     fun databaseRejectsInvalidTaskFieldsEvenIfRepositoryIsBypassed() {
-        createUser("ana@example.com")
         try {
             database.tareaDao().insertarTarea(
                 TareaEntity(
@@ -169,6 +248,7 @@ class TareaDaoInstrumentedTest {
             assertEquals("ana@example.com", user.email)
             assertEquals("user-ana", user.id)
             assertEquals("", service.registrationRequest?.photoUrl)
+            assertNoLocalUsersTable()
 
             var authentication: Result<UsuarioApi>? = null
             val loginLatch = CountDownLatch(1)
@@ -180,6 +260,7 @@ class TareaDaoInstrumentedTest {
             assertEquals(user.id, authentication?.getOrThrow()?.id)
             assertEquals("Ana Torres", service.loginRequest?.name)
             assertEquals("clave-segura-123", service.loginRequest?.password)
+            assertNoLocalUsersTable()
 
             service.loginSuccess = false
             var rejected: Result<UsuarioApi>? = null
@@ -412,15 +493,15 @@ class TareaDaoInstrumentedTest {
     }
 
 
-    private fun createUser(email: String) {
-        database.usuarioDao().insertar(
-            UsuarioEntity(
-                nombre = email.substringBefore("@"),
-                correo = email,
-                contrasenaSalt = "salt",
-                contrasenaHash = "hash"
-            )
+    private fun assertNoLocalUsersTable() {
+        val users = database.openHelper.readableDatabase.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'usuarios'"
         )
+        try {
+            assertFalse(users.moveToFirst())
+        } finally {
+            users.close()
+        }
     }
 
     private fun insertTask(

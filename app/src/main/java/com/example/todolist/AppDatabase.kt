@@ -4,9 +4,7 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.ColumnInfo
-import androidx.room.Delete
 import androidx.room.Entity
-import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -19,14 +17,6 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(
     tableName = "tabla_tareas",
-    foreignKeys = [
-        ForeignKey(
-            entity = UsuarioEntity::class,
-            parentColumns = ["correo"],
-            childColumns = ["propietarioEmail"],
-            onDelete = ForeignKey.CASCADE
-        )
-    ],
     indices = [Index(value = ["propietarioEmail", "estado", "createdAt"])]
 )
 data class TareaEntity(
@@ -131,37 +121,9 @@ interface TareaDao {
     fun eliminarTarea(id: Int, correo: String): Int
 }
 
-@Entity(
-    tableName = "usuarios",
-    indices = [Index(value = ["correo"], unique = true)]
-)
-data class UsuarioEntity(
-    @PrimaryKey(autoGenerate = true) val id: Int = 0,
-    val nombre: String,
-    val correo: String,
-    val contrasenaSalt: String,
-    val contrasenaHash: String
-)
-
-@Dao
-interface UsuarioDao {
-    @Query("SELECT * FROM usuarios WHERE correo = :correo LIMIT 1")
-    fun buscarPorCorreo(correo: String): UsuarioEntity?
-
-    @Insert(onConflict = OnConflictStrategy.ABORT)
-    fun insertar(usuario: UsuarioEntity): Long
-
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    fun insertarUsuarioRemoto(usuario: UsuarioEntity): Long
-
-    @Query("DELETE FROM usuarios WHERE correo = :correo")
-    fun eliminarPorCorreo(correo: String): Int
-}
-
-@Database(entities = [TareaEntity::class, UsuarioEntity::class], version = 5, exportSchema = false)
+@Database(entities = [TareaEntity::class], version = 6, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun tareaDao(): TareaDao
-    abstract fun usuarioDao(): UsuarioDao
 
     companion object {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -261,6 +223,52 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE tabla_tareas_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        titulo TEXT NOT NULL,
+                        fechaHora TEXT NOT NULL,
+                        completada INTEGER NOT NULL,
+                        estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+                        prioridad TEXT NOT NULL,
+                        categoria TEXT NOT NULL,
+                        propietarioEmail TEXT,
+                        createdAt INTEGER NOT NULL DEFAULT 0,
+                        serverId TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO tabla_tareas_new
+                        (id, titulo, fechaHora, completada, estado, prioridad, categoria,
+                         propietarioEmail, createdAt, serverId)
+                    SELECT id, titulo, fechaHora, completada, estado, prioridad, categoria,
+                           propietarioEmail, createdAt, serverId
+                    FROM tabla_tareas
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE tabla_tareas")
+                db.execSQL("ALTER TABLE tabla_tareas_new RENAME TO tabla_tareas")
+                db.execSQL("DROP TABLE IF EXISTS usuarios")
+                db.execSQL(
+                    "CREATE INDEX index_tabla_tareas_propietarioEmail_estado_createdAt " +
+                        "ON tabla_tareas(propietarioEmail, estado, createdAt)"
+                )
+            }
+        }
+
+        internal fun migrations() = arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6
+        )
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -307,7 +315,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "db_todolist"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                ).addMigrations(*migrations())
                     .addCallback(integrityCallback)
                     .build()
                 INSTANCE = instance

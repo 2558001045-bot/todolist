@@ -31,7 +31,6 @@ class TareaRepository(
     ) {
         executor.execute {
             val result = captureResult {
-                asegurarUsuarioLocal(correo)
                 buscarLocal(correo, mostrarCompletadas, estado, query, orden)
             }
             mainHandler.post { callback(result) }
@@ -48,7 +47,6 @@ class TareaRepository(
     ) {
         executor.execute {
             val result = captureResult {
-                asegurarUsuarioLocal(correo)
                 val localTasks = database.tareaDao().tareasDeUsuario(correo)
                 val cachedByServerId = localTasks.mapNotNull { task ->
                     task.serverId?.let { it to task }
@@ -74,7 +72,6 @@ class TareaRepository(
         executor.execute {
             val result = captureResult {
                 TareaValidator.validar(tarea)
-                asegurarUsuarioLocal(requireNotNull(tarea.propietarioEmail))
                 val remote = runBlocking {
                     api.crearTarea(
                         GuardarTareaRequest(
@@ -99,7 +96,6 @@ class TareaRepository(
         executor.execute {
             val result = captureResult {
                 TareaValidator.validar(tarea)
-                asegurarUsuarioLocal(requireNotNull(tarea.propietarioEmail))
                 val serverId = tarea.serverId
                 if (serverId == null) {
                     actualizarLocal(tarea)
@@ -128,7 +124,6 @@ class TareaRepository(
     fun eliminar(id: Int, correo: String, callback: (Result<Unit>) -> Unit) {
         executor.execute {
             val result = captureResult {
-                asegurarUsuarioLocal(correo)
                 val task = requireNotNull(database.tareaDao().buscarTarea(id, correo)) {
                     "La tarea ya no existe o no pertenece a esta cuenta."
                 }
@@ -171,17 +166,6 @@ class TareaRepository(
             prioridad = tarea.prioridad,
             categoria = tarea.categoria.trim()
         ) == 1) { "La tarea ya no existe o no pertenece a esta cuenta." }
-    }
-
-    private fun asegurarUsuarioLocal(correo: String) {
-        database.usuarioDao().insertarUsuarioRemoto(
-            UsuarioEntity(
-                nombre = correo.substringBefore("@"),
-                correo = correo,
-                contrasenaSalt = "",
-                contrasenaHash = ""
-            )
-        )
     }
 
     private fun fechaHoraIso(value: String): String {
