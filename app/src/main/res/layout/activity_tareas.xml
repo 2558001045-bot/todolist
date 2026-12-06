@@ -133,14 +133,14 @@
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="160px"
+                android:layout_height="wrap_content"
                 android:orientation="horizontal">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnFiltroTodas"
                     style="@style/Widget.Material3.Button"
                     android:layout_width="0dp"
-                    android:layout_height="50dp"
+                    android:layout_height="48dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
                     android:minWidth="0dp"
@@ -151,20 +151,20 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnFiltroPendientes"
                     style="@style/Widget.Material3.Button"
-                    android:layout_width="15dp"
-                    android:layout_height="50dp"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
                     android:layout_marginHorizontal="4dp"
                     android:layout_weight="1"
                     android:minWidth="0dp"
-                    android:text="Pendiente"
+                    android:text="Pendientes"
                     android:textSize="10sp"
                     app:cornerRadius="20dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnFiltroEnProgreso"
                     style="@style/Widget.Material3.Button"
-                    android:layout_width="10dp"
-                    android:layout_height="50dp"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
                     android:layout_marginHorizontal="4dp"
                     android:layout_weight="1"
                     android:minWidth="0dp"
@@ -175,20 +175,70 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnFiltroCompletadas"
                     style="@style/Widget.Material3.Button"
-                    android:layout_width="13dp"
-                    android:layout_height="50dp"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
                     android:minWidth="0dp"
-                    android:text="Completa"
+                    android:text="Completadas"
                     android:textSize="10sp"
                     app:cornerRadius="20dp" />
             </LinearLayout>
 
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                app:cardBackgroundColor="@color/card_background"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="2dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/motion_controls_title"
+                        android:textColor="@color/text_primary"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnModoMovimiento"
+                        style="@style/Widget.Material3.Button"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:minHeight="44dp"
+                        android:text="@string/motion_enable" />
+
+                    <TextView
+                        android:id="@+id/tvEstadoMovimiento"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:accessibilityLiveRegion="polite"
+                        android:text="@string/motion_disabled"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/tvTareaEnfoque"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/motion_no_focus"
+                        android:textColor="@color/text_primary"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
             <ScrollView
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="8dp"
                 android:layout_weight="1"
                 android:clipToPadding="false"
                 android:fillViewport="true"

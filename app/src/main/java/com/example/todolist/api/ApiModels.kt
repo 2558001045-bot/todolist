@@ -1,51 +1,71 @@
 package com.example.todolist.api
 
 data class UsuarioApi(
-    val id: Int,
-    val nombre: String,
-    val correo: String
+    val id: String,
+    val name: String,
+    val email: String,
+    val photoUrl: String? = null
 )
 
 data class RegistroUsuarioRequest(
-    val nombre: String,
-    val correo: String,
-    val contrasena: String
+    val name: String,
+    val email: String,
+    val password: String,
+    val photoUrl: String = ""
 )
 
 data class InicioSesionRequest(
-    val correo: String,
-    val contrasena: String
+    val name: String,
+    val password: String
+)
+
+data class InicioSesionApiResponse(
+    val success: Boolean,
+    val access: String? = null
 )
 
 data class ActualizarUsuarioRequest(
-    val nombre: String,
-    val correo: String
-)
-
-data class SesionApiResponse(
-    val usuario: UsuarioApi,
-    val token: String
+    val name: String? = null,
+    val email: String? = null,
+    val password: String? = null,
+    val photoUrl: String? = null
 )
 
 data class TareaApi(
-    val id: Int,
-    val titulo: String,
-    val fechaHora: String,
-    val completada: Boolean,
-    val estado: String,
-    val prioridad: String,
-    val categoria: String
+    val id: String,
+    val title: String,
+    val userId: String,
+    val description: String? = null,
+    val completed: Boolean? = null,
+    val fechaHora: String? = null,
+    val estado: String? = null,
+    val prioridad: String? = null,
+    val categoria: String? = null,
+    val groupId: String? = null,
+    val assigneeIds: List<String>? = null
 )
 
-data class GuardarTareaRequest(
-    val titulo: String,
-    val fechaHora: String,
-    val estado: String,
-    val prioridad: String,
-    val categoria: String
+data class CrearTareaRequest(
+    val title: String,
+    val userId: String,
+    val description: String? = null,
+    val completed: Boolean = false,
+    val fechaHora: String? = null,
+    val estado: String? = null,
+    val prioridad: String? = null,
+    val categoria: String? = null,
+    val groupId: String? = null,
+    val assigneeIds: List<String>? = null
 )
 
-data class ErrorApiResponse(
-    val codigo: String? = null,
-    val mensaje: String? = null
+data class ActualizarTareaRequest(
+    val title: String? = null,
+    val description: String? = null,
+    val completed: Boolean? = null,
+    val fechaHora: String? = null,
+    val estado: String? = null,
+    val prioridad: String? = null,
+    val categoria: String? = null,
+    val groupId: String? = null,
+    val assigneeIds: List<String>? = null
 )

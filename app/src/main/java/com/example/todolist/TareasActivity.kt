@@ -3,6 +3,10 @@ package com.example.todolist
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -27,7 +31,7 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-class TareasActivity : AppCompatActivity() {
+class TareasActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var correoUsuario: String
     private lateinit var nombreUsuario: String
     private lateinit var viewModel: TareasViewModel
@@ -36,6 +40,23 @@ class TareasActivity : AppCompatActivity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var tvVacio: TextView
     private lateinit var appSettingsRepository: AppSettingsRepository
+    private lateinit var btnModoMovimiento: MaterialButton
+    private lateinit var tvEstadoMovimiento: TextView
+    private lateinit var tvTareaEnfoque: TextView
+    private lateinit var sensorManager: SensorManager
+    private var accelerometer: Sensor? = null
+    private var gyroscope: Sensor? = null
+    private var motionSensorsEnabled = false
+    private var sensorListenersRegistered = false
+    private var accelerometerListening = false
+    private var gyroscopeListening = false
+    private var lastSensorUiUpdateNanos = 0L
+    private var accelerometerReading = "sin lectura"
+    private var gyroscopeReading = "sin lectura"
+    private var motionFeedback = "Control desactivado."
+    private var tareasVisibles: List<TareaEntity> = emptyList()
+    private var tareaEnfoqueId: Int? = null
+    private val gestureDetector = MotionGestureDetector()
     private var filtroActual: EstadoTarea? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,6 +87,14 @@ class TareasActivity : AppCompatActivity() {
         tvProgreso = findViewById(R.id.tvProgresoTareas)
         progressBar = findViewById(R.id.progressBarTareas)
         tvVacio = findViewById(R.id.tvListaVacia)
+        btnModoMovimiento = findViewById(R.id.btnModoMovimiento)
+        tvEstadoMovimiento = findViewById(R.id.tvEstadoMovimiento)
+        tvTareaEnfoque = findViewById(R.id.tvTareaEnfoque)
+        sensorManager = checkNotNull(getSystemService(SensorManager::class.java)) {
+            "El servicio de sensores no está disponible."
+        }
+        accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        gyroscope = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
 
         findViewById<TextView>(R.id.tvSaludoUsuario).text = "Hola, $nombreUsuario 👋"
         findViewById<TextView>(R.id.tvFechaActual).text =
@@ -76,6 +105,7 @@ class TareasActivity : AppCompatActivity() {
         findViewById<FloatingActionButton>(R.id.fabCrearTarea).setOnClickListener {
             mostrarDialogoTarea()
         }
+        configurarModoMovimiento()
 
         configurarFiltros()
         configurarBusquedaYOrden()
@@ -96,10 +126,57 @@ class TareasActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (motionSensorsEnabled) registrarSensoresMovimiento()
         if (::viewModel.isInitialized) {
             viewModel.refrescar()
         }
     }
+
+    override fun onPause() {
+        desregistrarSensoresMovimiento()
+        super.onPause()
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        if (!motionSensorsEnabled) return
+
+        val x = event.values[0]
+        val y = event.values[1]
+        val z = event.values[2]
+        when (event.sensor.type) {
+            Sensor.TYPE_ACCELEROMETER -> {
+                accelerometerReading = String.format(
+                    Locale.getDefault(),
+                    "%.1f, %.1f, %.1f m/s²",
+                    x,
+                    y,
+                    z
+                )
+                if (gestureDetector.detectShake(x, y, z, event.timestamp / 1_000_000L)) {
+                    seleccionarTareaAleatoria()
+                }
+            }
+            Sensor.TYPE_GYROSCOPE -> {
+                gyroscopeReading = String.format(
+                    Locale.getDefault(),
+                    "%.1f, %.1f, %.1f rad/s",
+                    x,
+                    y,
+                    z
+                )
+                if (gestureDetector.detectRotation(x, y, z, event.timestamp / 1_000_000L)) {
+                    recorrerTareasPendientes()
+                }
+            }
+        }
+
+        if (event.timestamp - lastSensorUiUpdateNanos >= 250_000_000L) {
+            lastSensorUiUpdateNanos = event.timestamp
+            actualizarEstadoMovimiento()
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     private fun volverAlLogin() {
         startActivity(
@@ -108,6 +185,134 @@ class TareasActivity : AppCompatActivity() {
             }
         )
         finish()
+    }
+
+    private fun configurarModoMovimiento() {
+        btnModoMovimiento.setOnClickListener {
+            if (motionSensorsEnabled) {
+                motionSensorsEnabled = false
+                desregistrarSensoresMovimiento()
+                motionFeedback = "Control desactivado."
+                btnModoMovimiento.setText(R.string.motion_enable)
+            } else {
+                if (accelerometer == null && gyroscope == null) {
+                    motionFeedback = "Este dispositivo no tiene acelerómetro ni giroscopio."
+                    actualizarEstadoMovimiento()
+                    return@setOnClickListener
+                }
+                motionSensorsEnabled = true
+                btnModoMovimiento.setText(R.string.motion_disable)
+                registrarSensoresMovimiento()
+            }
+            actualizarEstadoMovimiento()
+        }
+        actualizarEstadoMovimiento()
+    }
+
+    private fun registrarSensoresMovimiento() {
+        if (sensorListenersRegistered || !motionSensorsEnabled) return
+        accelerometerListening = accelerometer?.let {
+            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+        } ?: false
+        gyroscopeListening = gyroscope?.let {
+            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+        } ?: false
+        sensorListenersRegistered = accelerometerListening || gyroscopeListening
+        if (!sensorListenersRegistered) {
+            motionSensorsEnabled = false
+            btnModoMovimiento.setText(R.string.motion_enable)
+            motionFeedback = "No fue posible iniciar los sensores disponibles."
+        } else {
+            val unavailable = buildList {
+                if (!accelerometerListening) add("acelerómetro")
+                if (!gyroscopeListening) add("giroscopio")
+            }
+            motionFeedback = if (unavailable.isEmpty()) {
+                "Activo: sacude para elegir una tarea y gira el teléfono para recorrer pendientes."
+            } else {
+                "Activo con disponibilidad parcial; no disponible: ${unavailable.joinToString()}."
+            }
+        }
+        actualizarEstadoMovimiento()
+    }
+
+    private fun desregistrarSensoresMovimiento() {
+        if (sensorListenersRegistered) {
+            sensorManager.unregisterListener(this)
+            sensorListenersRegistered = false
+        }
+        accelerometerListening = false
+        gyroscopeListening = false
+    }
+
+    private fun seleccionarTareaAleatoria() {
+        val pendientes = tareasVisibles.filter { it.estado == EstadoTarea.PENDIENTE.name }
+        val siguiente = if (pendientes.size > 1) {
+            pendientes.filter { it.id != tareaEnfoqueId }.randomOrNull()
+        } else {
+            pendientes.firstOrNull()
+        }
+        if (siguiente == null) {
+            motionFeedback = "Sacudida detectada; no hay tareas pendientes visibles."
+            actualizarEstadoMovimiento()
+            return
+        }
+        tareaEnfoqueId = siguiente.id
+        motionFeedback = "Sacudida detectada: tarea seleccionada al azar."
+        renderizarTareas(tareasVisibles)
+        actualizarEstadoMovimiento()
+    }
+
+    private fun recorrerTareasPendientes() {
+        val pendientes = tareasVisibles.filter { it.estado == EstadoTarea.PENDIENTE.name }
+        if (pendientes.isEmpty()) {
+            motionFeedback = "Giro detectado; no hay tareas pendientes visibles."
+            actualizarEstadoMovimiento()
+            return
+        }
+        val currentIndex = pendientes.indexOfFirst { it.id == tareaEnfoqueId }
+        val next = pendientes[(currentIndex + 1) % pendientes.size]
+        tareaEnfoqueId = next.id
+        motionFeedback = "Giro detectado: tarea pendiente siguiente."
+        renderizarTareas(tareasVisibles)
+        actualizarEstadoMovimiento()
+    }
+
+    private fun actualizarEstadoMovimiento() {
+        if (!::tvEstadoMovimiento.isInitialized) return
+        val unavailable = buildList {
+            if ((motionSensorsEnabled && !accelerometerListening) ||
+                (!motionSensorsEnabled && accelerometer == null)
+            ) {
+                add("acelerómetro")
+            }
+            if ((motionSensorsEnabled && !gyroscopeListening) ||
+                (!motionSensorsEnabled && gyroscope == null)
+            ) {
+                add("giroscopio")
+            }
+        }
+        val availability = when {
+            unavailable.isEmpty() -> "Acelerómetro y giroscopio disponibles."
+            unavailable.size == 2 -> "No hay sensores de movimiento disponibles."
+            else -> "No disponible: ${unavailable.joinToString()}."
+        }
+        tvEstadoMovimiento.text = buildString {
+            append(motionFeedback)
+            append('\n')
+            append(availability)
+            append("\nAcelerómetro: ")
+            append(if (motionSensorsEnabled) accelerometerReading else "desactivado")
+            append("\nGiroscopio: ")
+            append(if (motionSensorsEnabled) gyroscopeReading else "desactivado")
+        }
+        actualizarTareaEnfoque()
+    }
+
+    private fun actualizarTareaEnfoque() {
+        val task = tareasVisibles.firstOrNull { it.id == tareaEnfoqueId }
+        tvTareaEnfoque.text = task?.let { "Tarea en enfoque: ${it.titulo}" }
+            ?: "Tarea en enfoque: ninguna"
     }
 
     private fun configurarFiltros() {
@@ -172,6 +377,8 @@ class TareasActivity : AppCompatActivity() {
     }
 
     private fun renderizarTareas(tareas: List<TareaEntity>) {
+        tareasVisibles = tareas
+        if (tareas.none { it.id == tareaEnfoqueId }) tareaEnfoqueId = null
         contenedorTareas.removeAllViews()
         tvVacio.visibility = if (tareas.isEmpty()) View.VISIBLE else View.GONE
         tvVacio.text = if (filtroActual == null) {
@@ -185,6 +392,7 @@ class TareasActivity : AppCompatActivity() {
         tvProgreso.text = "Progreso: $completadas/${tareas.size} tareas visibles"
         progressBar.max = tareas.size.coerceAtLeast(1)
         progressBar.progress = completadas
+        if (::tvTareaEnfoque.isInitialized) actualizarTareaEnfoque()
     }
 
     private fun crearTarjetaTarea(tarea: TareaEntity): View {
@@ -192,6 +400,10 @@ class TareasActivity : AppCompatActivity() {
             radius = dp(12).toFloat()
             cardElevation = dp(2).toFloat()
             setCardBackgroundColor(getColor(R.color.card_background))
+            if (tarea.id == tareaEnfoqueId) {
+                strokeWidth = dp(2)
+                strokeColor = Color.rgb(79, 70, 229)
+            }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT

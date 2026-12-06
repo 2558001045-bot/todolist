@@ -4,6 +4,15 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+val todoApiBaseUrl = providers.gradleProperty("todoApiBaseUrl")
+    .orElse(providers.environmentVariable("TODO_API_BASE_URL"))
+    .getOrElse("")
+val escapedTodoApiBaseUrl = todoApiBaseUrl
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
+    .replace("\n", "\\n")
+    .replace("\r", "\\r")
+
 android {
     namespace = "com.example.todolist"
     compileSdk = 37
@@ -16,6 +25,11 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "TODO_API_BASE_URL", "\"$escapedTodoApiBaseUrl\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {

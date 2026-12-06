@@ -1,17 +1,45 @@
 package com.example.todolist.api
 
+import com.example.todolist.BuildConfig
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.net.URI
+import java.net.URISyntaxException
 
 object RetrofitProvider {
-    // URL de ejemplo; reemplazarla cuando el servidor real esté disponible.
-    private const val BASE_URL = "http://192.168.1.104:3000/"
-
     val service: TodoApiService by lazy {
+        val baseUrl = validarBaseUrl(BuildConfig.TODO_API_BASE_URL)
         Retrofit.Builder()
-            .baseUrl(BASE_URL)
+            .baseUrl(baseUrl)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(TodoApiService::class.java)
+    }
+
+    internal fun validarBaseUrl(baseUrl: String): String {
+        val normalized = baseUrl.trim()
+        require(normalized.isNotEmpty()) {
+            "Configura TODO_API_BASE_URL antes de consultar el servidor."
+        }
+        val uri = try {
+            URI(normalized)
+        } catch (_: URISyntaxException) {
+            throw IllegalArgumentException("La URL base de la API no es válida.")
+        }
+        val path = uri.path.orEmpty()
+        require(
+            (uri.scheme.equals("https", ignoreCase = true) ||
+                uri.scheme.equals("http", ignoreCase = true)) &&
+                !uri.host.isNullOrBlank() &&
+                uri.userInfo == null &&
+                uri.query == null &&
+                uri.fragment == null
+        ) {
+            "La API requiere una URL HTTP(S) válida sin credenciales embebidas."
+        }
+        require(path.endsWith('/')) {
+            "La URL base de la API debe terminar en /."
+        }
+        return normalized
     }
 }

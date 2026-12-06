@@ -5,42 +5,37 @@ import retrofit2.Response
 class TodoApiRepository(
     private val service: TodoApiService = RetrofitProvider.service
 ) {
-    suspend fun registrar(request: RegistroUsuarioRequest): Response<SesionApiResponse> =
+    suspend fun registrar(request: RegistroUsuarioRequest): Response<UsuarioApi> =
         service.registrar(request)
 
-    suspend fun iniciarSesion(request: InicioSesionRequest): Response<SesionApiResponse> =
-        service.iniciarSesion(request)
+    suspend fun obtenerUsuarios(): Response<List<UsuarioApi>> =
+        service.obtenerUsuarios()
 
-    suspend fun obtenerUsuario(token: String): Response<UsuarioApi> =
-        service.obtenerUsuario(token.bearer())
+    suspend fun obtenerUsuario(id: String): Response<UsuarioApi> =
+        service.obtenerUsuario(id)
 
     suspend fun actualizarUsuario(
-        token: String,
+        id: String,
         request: ActualizarUsuarioRequest
-    ): Response<UsuarioApi> = service.actualizarUsuario(token.bearer(), request)
+    ): Response<UsuarioApi> = service.actualizarUsuario(id, request)
 
-    suspend fun eliminarUsuario(token: String): Response<Unit> =
-        service.eliminarUsuario(token.bearer())
+    suspend fun eliminarUsuario(id: String): Response<Unit> =
+        service.eliminarUsuario(id)
 
-    suspend fun obtenerTareas(token: String): Response<List<TareaApi>> =
-        service.obtenerTareas(token.bearer())
+    suspend fun iniciarSesion(request: InicioSesionRequest): Response<InicioSesionApiResponse> =
+        service.iniciarSesion(request)
 
-    suspend fun crearTarea(
-        token: String,
-        request: GuardarTareaRequest
-    ): Response<TareaApi> = service.crearTarea(token.bearer(), request)
+    suspend fun obtenerTareas(userId: String): Response<List<TareaApi>> =
+        service.obtenerTareas(userId)
+
+    suspend fun crearTarea(request: CrearTareaRequest): Response<TareaApi> =
+        service.crearTarea(request)
 
     suspend fun actualizarTarea(
-        token: String,
-        id: Int,
-        request: GuardarTareaRequest
-    ): Response<TareaApi> = service.actualizarTarea(token.bearer(), id, request)
+        id: String,
+        request: ActualizarTareaRequest
+    ): Response<TareaApi> = service.actualizarTarea(id, request)
 
-    suspend fun eliminarTarea(token: String, id: Int): Response<Unit> =
-        service.eliminarTarea(token.bearer(), id)
-
-    private fun String.bearer(): String {
-        require(isNotBlank()) { "El token de sesión no puede estar vacío." }
-        return "Bearer $this"
-    }
+    suspend fun eliminarTarea(id: String): Response<Unit> =
+        service.eliminarTarea(id)
 }
