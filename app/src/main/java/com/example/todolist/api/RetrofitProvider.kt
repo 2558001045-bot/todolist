@@ -4,14 +4,13 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 object RetrofitProvider {
-    // URL de ejemplo; reemplazarla cuando el servidor real esté disponible.
-    private const val BASE_URL = "https://api.example.com/v1/"
+    // URL temporal; sustituir por la URL HTTPS que compartió el profesor.
+    private const val BASE_URL = "https://api.example.com/"
 
-    val service: TodoApiService by lazy {
+    val client: Retrofit by lazy {
         Retrofit.Builder()
             .baseUrl(BASE_URL)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
-            .create(TodoApiService::class.java)
     }
 }
