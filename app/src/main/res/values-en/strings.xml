@@ -14,6 +14,10 @@
     <string name="motion_disable">Disable motion mode</string>
     <string name="motion_disabled">Controls disabled.</string>
     <string name="motion_no_focus">Focus task: none</string>
+    <string name="task_description_optional">Description (optional)</string>
+    <string name="task_trash_open">Open trash</string>
+    <string name="task_trash_close">Back to my tasks</string>
+    <string name="task_trash_empty">The trash is empty.</string>
     <string name="account_default">My account</string>
     <string name="account_profile">Account profile</string>
     <string name="reset_settings_title">Reset settings</string>

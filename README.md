@@ -5,7 +5,8 @@ Aplicación Android en Kotlin para administrar tareas y preferencias. La interfa
 ## Funciones
 
 - Registro e inicio de sesión local, y tareas asociadas a la cuenta.
-- CRUD de tareas, validación de título, prioridad, categoría y estados pendiente, en progreso y completada.
+- CRUD local de tareas con descripción opcional (hasta 500 caracteres), validación de título, prioridad, categoría y estados pendiente, en progreso y completada.
+- Papelera local: eliminar mueve una tarea a estado restaurable; desde la papelera se puede restaurar o eliminar definitivamente.
 - Búsqueda, filtros, orden, barra de progreso y opción para ocultar tareas completadas.
 - Preferencias persistentes: tema, idioma, notificaciones y visibilidad de tareas completadas.
 - **Control por movimiento** en la pantalla de tareas: al activarlo, el acelerómetro detecta una sacudida para enfocar aleatoriamente una tarea pendiente visible; el giroscopio detecta una rotación rápida para recorrer las tareas pendientes visibles. La tarea enfocada se resalta y no cambia su estado automáticamente. El panel muestra lecturas de ambos sensores y su disponibilidad. Si falta uno, la acción del otro sensor sigue disponible; si faltan ambos, la función informa que no puede activarse. No requiere permisos. Las lecturas se detienen al salir de la pantalla.
@@ -17,6 +18,10 @@ Aplicación Android en Kotlin para administrar tareas y preferencias. La interfa
 - `AppSettingsRepository.kt`, `ConfiguracionActivity.kt`: preferencias persistentes y configuración.
 - `api/`: modelos, servicio Retrofit y repositorio HTTP.
 - `MotionGestureDetector.kt`: umbrales y enfriamiento de gestos, aislados para pruebas unitarias.
+
+## Descripción y papelera de tareas
+
+Cada tarea puede incluir una descripción opcional de hasta 500 caracteres, que se conserva en Room y aparece en su tarjeta. Eliminar una tarea la marca en la papelera en lugar de borrar la fila; desde **Abrir papelera** se puede restaurar o confirmar su eliminación permanente. La papelera y las tareas activas siguen asociadas a la cuenta local. La migración Room 4→5 añade ambos campos con valores predeterminados compatibles con las tareas ya guardadas. Esta capa no sincroniza la descripción ni el estado de papelera con la API.
 
 ## Compilar y probar
 

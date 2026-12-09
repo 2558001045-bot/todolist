@@ -59,6 +59,7 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
     private var tareaEnfoqueId: Int? = null
     private val gestureDetector = MotionGestureDetector()
     private var filtroActual: EstadoTarea? = null
+    private var mostrandoPapelera = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         LocalPreferences.applyTheme(this)
@@ -111,6 +112,7 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
 
         configurarFiltros()
         configurarBusquedaYOrden()
+        configurarPapelera()
         viewModel.tareas.observe(this) { renderizarTareas(it) }
         viewModel.error.observe(this) { error ->
             if (!error.isNullOrBlank()) {
@@ -378,12 +380,30 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
+    private fun configurarPapelera() {
+        findViewById<MaterialButton>(R.id.btnPapeleraTareas).setOnClickListener {
+            mostrandoPapelera = !mostrandoPapelera
+            findViewById<MaterialButton>(R.id.btnPapeleraTareas).setText(
+                if (mostrandoPapelera) R.string.task_trash_close else R.string.task_trash_open
+            )
+            findViewById<View>(R.id.contenedorFiltrosTareas).visibility =
+                if (mostrandoPapelera) View.GONE else View.VISIBLE
+            findViewById<View>(R.id.spOrdenTareas).visibility =
+                if (mostrandoPapelera) View.GONE else View.VISIBLE
+            findViewById<FloatingActionButton>(R.id.fabCrearTarea).visibility =
+                if (mostrandoPapelera) View.GONE else View.VISIBLE
+            viewModel.definirPapelera(mostrandoPapelera)
+        }
+    }
+
     private fun renderizarTareas(tareas: List<TareaEntity>) {
         tareasVisibles = tareas
         if (tareas.none { it.id == tareaEnfoqueId }) tareaEnfoqueId = null
         contenedorTareas.removeAllViews()
         tvVacio.visibility = if (tareas.isEmpty()) View.VISIBLE else View.GONE
-        tvVacio.text = if (filtroActual == null) {
+        tvVacio.text = if (mostrandoPapelera) {
+            getString(R.string.task_trash_empty)
+        } else if (filtroActual == null) {
             "No se encontraron tareas. Pulsa + para crear una."
         } else {
             "No hay tareas en este estado."
@@ -391,9 +411,13 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
         tareas.forEach { tarea -> contenedorTareas.addView(crearTarjetaTarea(tarea)) }
 
         val completadas = tareas.count { it.estado == EstadoTarea.COMPLETADA.name }
-        tvProgreso.text = "Progreso: $completadas/${tareas.size} tareas visibles"
+        tvProgreso.text = if (mostrandoPapelera) {
+            "En papelera: ${tareas.size} tareas"
+        } else {
+            "Progreso: $completadas/${tareas.size} tareas visibles"
+        }
         progressBar.max = tareas.size.coerceAtLeast(1)
-        progressBar.progress = completadas
+        progressBar.progress = if (mostrandoPapelera) 0 else completadas
         if (::tvTareaEnfoque.isInitialized) actualizarTareaEnfoque()
     }
 
@@ -412,16 +436,25 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
             ).apply { bottomMargin = dp(8) }
             isClickable = true
             isFocusable = true
-            setOnClickListener { mostrarDialogoTarea(tarea) }
+            setOnClickListener {
+                if (!mostrandoPapelera) mostrarDialogoTarea(tarea)
+            }
             setOnLongClickListener {
-                confirmarEliminacion(tarea)
-                true
+                if (mostrandoPapelera) {
+                    false
+                } else {
+                    confirmarEliminacion(tarea)
+                    true
+                }
             }
         }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
         val status = MaterialButton(this).apply {
             text = etiquetaEstado(tarea.estado)
@@ -444,28 +477,37 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
             setTextColor(getColor(R.color.text_primary))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
-        val details = TextView(this).apply {
-
-            textSize = 12f
-            setTextColor(getColor(R.color.text_secondary))
-            gravity = Gravity.CENTER_VERTICAL
-        }
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(6), 0, 0, 0)
         }
-        val detailsParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        actions.addView(details, detailsParams)
-        actions.addView(taskAction("Edit", textColor = Color.WHITE) {
-            mostrarDialogoTarea(tarea)
-        })
-        actions.addView(taskAction("Eliminar", textColor = Color.WHITE) { confirmarEliminacion(tarea) })
         textColumn.addView(title)
-        row.addView(status)
+        if (!mostrandoPapelera) row.addView(status)
         row.addView(textColumn)
-        card.addView(row)
-        card.addView(actions)
+        val description = TextView(this).apply {
+            text = tarea.descripcion
+            textSize = 13f
+            setTextColor(getColor(R.color.text_secondary))
+            visibility = if (tarea.descripcion.isBlank()) View.GONE else View.VISIBLE
+        }
+        textColumn.addView(description)
+        content.addView(row)
+        if (mostrandoPapelera) {
+            actions.addView(taskAction("Restaurar") { restaurarTarea(tarea) })
+            actions.addView(taskAction("Eliminar") {
+                confirmarEliminacionDefinitiva(tarea)
+            })
+        } else {
+            actions.addView(taskAction("Editar", textColor = Color.WHITE) {
+                mostrarDialogoTarea(tarea)
+            })
+            actions.addView(taskAction("Eliminar", textColor = Color.WHITE) {
+                confirmarEliminacion(tarea)
+            })
+        }
+        content.addView(actions)
+        card.addView(content)
         return card
     }
 
@@ -508,6 +550,8 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
             if (tarea == null) "Crear Nueva Tarea" else "Editar Tarea"
         val titleField = view.findViewById<TextInputEditText>(R.id.etTituloTarea)
         titleField.setText(tarea?.titulo.orEmpty())
+        val descriptionField = view.findViewById<TextInputEditText>(R.id.etDescripcionTarea)
+        descriptionField.setText(tarea?.descripcion.orEmpty())
 
         var priority = tarea?.prioridad ?: "Alta"
         var category = tarea?.categoria ?: "Escuela"
@@ -561,6 +605,11 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
                     titleField.error = "El título no puede superar 120 caracteres"
                     return@setOnClickListener
                 }
+                val description = descriptionField.text?.toString()?.trim().orEmpty()
+                if (description.length > 500) {
+                    descriptionField.error = "La descripción no puede superar 500 caracteres"
+                    return@setOnClickListener
+                }
                 val savedTask = TareaEntity(
                     id = tarea?.id ?: 0,
                     titulo = title,
@@ -573,7 +622,8 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
                     prioridad = priority,
                     categoria = category,
                     propietarioEmail = correoUsuario,
-                    createdAt = tarea?.createdAt ?: System.currentTimeMillis()
+                    createdAt = tarea?.createdAt ?: System.currentTimeMillis(),
+                    descripcion = description
                 )
                 if (tarea == null) {
                     viewModel.crear(savedTask) { result ->
@@ -614,14 +664,39 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
 
     private fun confirmarEliminacion(tarea: TareaEntity) {
         AlertDialog.Builder(this)
-            .setTitle("Eliminar tarea")
-            .setMessage("¿Quieres eliminar “${tarea.titulo}”?")
+            .setTitle("Mover a papelera")
+            .setMessage("¿Quieres mover “${tarea.titulo}” a la papelera? Podrás restaurarla después.")
             .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Eliminar") { _, _ ->
+            .setPositiveButton("Mover") { _, _ ->
                 viewModel.eliminar(tarea.id) { result ->
                     result.onSuccess {
                         viewModel.refrescar()
-                        Toast.makeText(this, "Tarea eliminada", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Tarea movida a la papelera", Toast.LENGTH_SHORT).show()
+                    }.onFailure { mostrarError(it) }
+                }
+            }
+            .show()
+    }
+
+    private fun restaurarTarea(tarea: TareaEntity) {
+        viewModel.restaurar(tarea.id) { result ->
+            result.onSuccess {
+                viewModel.refrescar()
+                Toast.makeText(this, "Tarea restaurada", Toast.LENGTH_SHORT).show()
+            }.onFailure { mostrarError(it) }
+        }
+    }
+
+    private fun confirmarEliminacionDefinitiva(tarea: TareaEntity) {
+        AlertDialog.Builder(this)
+            .setTitle("Eliminar definitivamente")
+            .setMessage("“${tarea.titulo}” se eliminará permanentemente y no podrá restaurarse.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Eliminar") { _, _ ->
+                viewModel.eliminarDefinitivamente(tarea.id) { result ->
+                    result.onSuccess {
+                        viewModel.refrescar()
+                        Toast.makeText(this, "Tarea eliminada definitivamente", Toast.LENGTH_SHORT).show()
                     }.onFailure { mostrarError(it) }
                 }
             }
