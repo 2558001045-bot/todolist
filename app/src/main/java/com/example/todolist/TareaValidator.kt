@@ -4,18 +4,17 @@ object TareaValidator {
     private val validStates = EstadoTarea.entries.mapTo(mutableSetOf()) { it.name }
     private val validPriorities = setOf("Alta", "Media", "Baja")
 
-    fun validar(tarea: TareaEntity) {
-        require(tarea.titulo.isNotBlank()) { "Escribe el nombre de la tarea." }
-        require(tarea.titulo.trim().length <= 120) {
-            "El título no puede superar 120 caracteres."
-        }
-        require(tarea.estado in validStates) { "El estado seleccionado no es válido." }
-        require(tarea.prioridad in validPriorities) { "La prioridad seleccionada no es válida." }
-        require(tarea.categoria.isNotBlank() && tarea.categoria.trim().length <= 40) {
-            "La categoría debe tener entre 1 y 40 caracteres."
-        }
-        require(!tarea.propietarioEmail.isNullOrBlank()) {
-            "No se encontró la cuenta propietaria de la tarea."
-        }
+fun validar(tarea: TareaEntity) {
+    require(tarea.titulo.isNotBlank()) { "El título de la tarea es obligatorio; escribe un nombre para continuar." }
+    require(tarea.titulo.trim().length <= 120) {
+        "El título es demasiado largo; usa máximo 120 caracteres."
+    }
+    require(tarea.estado in validStates) { "Selecciona un estado válido para la tarea (Pendiente, En progreso o Completada)." }
+    require(tarea.prioridad in validPriorities) { "Selecciona una prioridad válida: Alta, Media o Baja." }
+    require(tarea.categoria.isNotBlank() && tarea.categoria.trim().length <= 40) {
+        "La categoría es obligatoria y debe tener entre 1 y 40 caracteres."
+    }
+    require(!tarea.propietarioEmail.isNullOrBlank()) {
+        "Inicia sesión con una cuenta válida antes de guardar la tarea."
     }
 }
