@@ -41,3 +41,4 @@ La URL no se incluye en el repositorio. Antes de compilar, configura la URL base
 ## Evidencia pendiente para la entrega
 
 La compilación y las pruebas unitarias se pueden ejecutar con los comandos anteriores. La consulta en vivo requiere una URL configurada y una cuenta del backend; este repositorio Android no incluye el servicio Node/Express/Prisma, y el backend no implementa autorización/token. La instalación y demostración de acelerómetro/giroscopio requieren un dispositivo físico; deben comprobarse y documentarse manualmente. También deben reunirse por separado las evidencias del APK instalado y de los requisitos de colaboración de Git (ramas, commits y PR por integrante); no se certifican desde este repositorio.
+## Guía de uso
