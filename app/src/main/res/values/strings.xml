@@ -38,6 +38,10 @@
     <string name="api_invalid_response">El servidor respondió, pero el formato de la respuesta no coincide con la API esperada.</string>
     <string name="api_connection_error">No se pudo alcanzar el servidor. Revisa la URL, la red y que el backend esté disponible; tus datos locales no cambiaron.</string>
     <string name="api_configuration_error">Configura una URL HTTP o HTTPS válida en TODO_API_BASE_URL. HTTP solo está permitido en la variante debug.</string>
+    <string name="task_description_optional">Descripción (opcional)</string>
+    <string name="task_trash_open">Abrir papelera</string>
+    <string name="task_trash_close">Volver a mis tareas</string>
+    <string name="task_trash_empty">La papelera está vacía.</string>
     <string-array name="settings_languages">
         <item>Español</item>
         <item>English</item>

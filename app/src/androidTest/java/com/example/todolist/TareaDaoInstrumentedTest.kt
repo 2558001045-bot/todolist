@@ -1,6 +1,7 @@
 package com.example.todolist
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -89,11 +90,175 @@ class TareaDaoInstrumentedTest {
                 completada = false,
                 estado = EstadoTarea.PENDIENTE.name,
                 prioridad = "Media",
-                categoria = "Escuela"
+                categoria = "Escuela",
+                descripcion = ""
             )
         )
-        assertEquals(0, database.tareaDao().eliminarTarea(taskId.toInt(), "luis@example.com"))
-        assertEquals(1, database.tareaDao().eliminarTarea(taskId.toInt(), "ana@example.com"))
+        assertEquals(
+            1,
+            database.tareaDao().actualizarTarea(
+                id = taskId.toInt(),
+                correo = "ana@example.com",
+                titulo = "Tarea privada",
+                fechaHora = "2026-11-09",
+                completada = false,
+                estado = EstadoTarea.PENDIENTE.name,
+                prioridad = "Media",
+                categoria = "Escuela",
+                descripcion = "Actualizada"
+            )
+        )
+        assertEquals(
+            "Actualizada",
+            database.tareaDao().buscarTareas(
+                "ana@example.com",
+                true,
+                null,
+                "",
+                OrdenTareas.RECIENTES.name
+            ).single().descripcion
+        )
+        assertEquals(0, database.tareaDao().moverAPapelera(taskId.toInt(), "luis@example.com"))
+        assertEquals(1, database.tareaDao().moverAPapelera(taskId.toInt(), "ana@example.com"))
+        assertEquals(0, database.tareaDao().eliminarDefinitivamente(taskId.toInt(), "luis@example.com"))
+        assertEquals(1, database.tareaDao().restaurarTarea(taskId.toInt(), "ana@example.com"))
+        assertEquals(1, database.tareaDao().moverAPapelera(taskId.toInt(), "ana@example.com"))
+        assertEquals(1, database.tareaDao().eliminarDefinitivamente(taskId.toInt(), "ana@example.com"))
+    }
+
+    @Test
+    fun taskDescriptionIsStoredSearchedAndDeletedTasksCanBeRestored() {
+        createUser("ana@example.com")
+        val taskId = database.tareaDao().insertarTarea(
+            TareaEntity(
+                titulo = "Preparar entrega",
+                fechaHora = "2026-11-09",
+                completada = false,
+                estado = EstadoTarea.PENDIENTE.name,
+                prioridad = "Media",
+                categoria = "Escuela",
+                propietarioEmail = "ana@example.com",
+                descripcion = "Revisar el informe final"
+            )
+        ).toInt()
+
+        assertEquals(
+            "Revisar el informe final",
+            database.tareaDao().buscarTareas(
+                "ana@example.com",
+                true,
+                null,
+                "informe",
+                OrdenTareas.RECIENTES.name
+            ).single().descripcion
+        )
+        assertEquals(1, database.tareaDao().moverAPapelera(taskId, "ana@example.com"))
+        assertTrue(
+            database.tareaDao().buscarTareas(
+                "ana@example.com",
+                true,
+                null,
+                "",
+                OrdenTareas.RECIENTES.name
+            ).isEmpty()
+        )
+        val deletedTask = database.tareaDao().buscarPapelera(
+            "ana@example.com",
+            "informe",
+            OrdenTareas.RECIENTES.name
+        ).single()
+        assertEquals("Revisar el informe final", deletedTask.descripcion)
+        assertEquals(1, database.tareaDao().restaurarTarea(taskId, "ana@example.com"))
+        assertEquals(
+            taskId,
+            database.tareaDao().buscarTareas(
+                "ana@example.com",
+                true,
+                null,
+                "",
+                OrdenTareas.RECIENTES.name
+            ).single().id
+        )
+    }
+
+    @Test
+    fun migrationFromVersionFourKeepsTasksAndAddsDefaultDescriptionAndActiveState() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val databaseName = "migration-v4-test.db"
+        context.deleteDatabase(databaseName)
+        val oldDatabase = SQLiteDatabase.openOrCreateDatabase(
+            context.getDatabasePath(databaseName),
+            null
+        )
+        oldDatabase.execSQL(
+            """
+            CREATE TABLE usuarios (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                nombre TEXT NOT NULL,
+                correo TEXT NOT NULL,
+                contrasenaSalt TEXT NOT NULL,
+                contrasenaHash TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        oldDatabase.execSQL("CREATE UNIQUE INDEX index_usuarios_correo ON usuarios(correo)")
+        oldDatabase.execSQL(
+            """
+            CREATE TABLE tabla_tareas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                titulo TEXT NOT NULL,
+                fechaHora TEXT NOT NULL,
+                completada INTEGER NOT NULL,
+                estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+                prioridad TEXT NOT NULL,
+                categoria TEXT NOT NULL,
+                propietarioEmail TEXT,
+                createdAt INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY(propietarioEmail) REFERENCES usuarios(correo) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        oldDatabase.execSQL(
+            "CREATE INDEX index_tabla_tareas_propietarioEmail_estado_createdAt " +
+                "ON tabla_tareas(propietarioEmail, estado, createdAt)"
+        )
+        oldDatabase.execSQL(
+            """
+            INSERT INTO usuarios (nombre, correo, contrasenaSalt, contrasenaHash)
+            VALUES ('Ana', 'ana@example.com', 'salt', 'hash')
+            """.trimIndent()
+        )
+        oldDatabase.execSQL(
+            """
+            INSERT INTO tabla_tareas
+                (titulo, fechaHora, completada, estado, prioridad, categoria, propietarioEmail, createdAt)
+            VALUES ('Tarea existente', '2026-11-09', 0, 'PENDIENTE', 'Media', 'Escuela',
+                    'ana@example.com', 123)
+            """.trimIndent()
+        )
+        oldDatabase.version = 4
+        oldDatabase.close()
+
+        val migratedDatabase = Room.databaseBuilder(
+            context,
+            AppDatabase::class.java,
+            databaseName
+        ).addMigrations(AppDatabase.MIGRATION_4_5).build()
+        try {
+            val migratedTask = migratedDatabase.tareaDao().buscarTareas(
+                "ana@example.com",
+                true,
+                null,
+                "",
+                OrdenTareas.RECIENTES.name
+            ).single()
+            assertEquals("Tarea existente", migratedTask.titulo)
+            assertEquals("", migratedTask.descripcion)
+            assertFalse(migratedTask.eliminada)
+        } finally {
+            migratedDatabase.close()
+            context.deleteDatabase(databaseName)
+        }
     }
 
     @Test

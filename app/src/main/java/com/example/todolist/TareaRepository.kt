@@ -12,6 +12,7 @@ class TareaRepository(private val database: AppDatabase) {
     fun buscar(
         correo: String,
         mostrarCompletadas: Boolean,
+        mostrarPapelera: Boolean,
         estado: EstadoTarea?,
         query: String,
         orden: OrdenTareas,
@@ -19,13 +20,17 @@ class TareaRepository(private val database: AppDatabase) {
     ) {
         executor.execute {
             val result = captureResult {
-                database.tareaDao().buscarTareas(
-                    correo,
-                    mostrarCompletadas,
-                    estado?.name,
-                    query.trim(),
-                    orden.name
-                )
+                if (mostrarPapelera) {
+                    database.tareaDao().buscarPapelera(correo, query.trim(), orden.name)
+                } else {
+                    database.tareaDao().buscarTareas(
+                        correo,
+                        mostrarCompletadas,
+                        estado?.name,
+                        query.trim(),
+                        orden.name
+                    )
+                }
             }
             mainHandler.post { callback(result) }
         }
@@ -54,7 +59,8 @@ class TareaRepository(private val database: AppDatabase) {
                     completada = tarea.estado == EstadoTarea.COMPLETADA.name,
                     estado = tarea.estado,
                     prioridad = tarea.prioridad,
-                    categoria = tarea.categoria.trim()
+                    categoria = tarea.categoria.trim(),
+                    descripcion = tarea.descripcion.trim()
                 ) == 1) { "La tarea ya no existe o no pertenece a esta cuenta." }
                 Unit
             }
@@ -65,8 +71,32 @@ class TareaRepository(private val database: AppDatabase) {
     fun eliminar(id: Int, correo: String, callback: (Result<Unit>) -> Unit) {
         executor.execute {
             val result = captureResult {
-                check(database.tareaDao().eliminarTarea(id, correo) == 1) {
+                check(database.tareaDao().moverAPapelera(id, correo) == 1) {
                     "La tarea ya no existe o no pertenece a esta cuenta."
+                }
+                Unit
+            }
+            mainHandler.post { callback(result) }
+        }
+    }
+
+    fun restaurar(id: Int, correo: String, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = captureResult {
+                check(database.tareaDao().restaurarTarea(id, correo) == 1) {
+                    "La tarea ya no está en la papelera o no pertenece a esta cuenta."
+                }
+                Unit
+            }
+            mainHandler.post { callback(result) }
+        }
+    }
+
+    fun eliminarDefinitivamente(id: Int, correo: String, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = captureResult {
+                check(database.tareaDao().eliminarDefinitivamente(id, correo) == 1) {
+                    "La tarea ya no está en la papelera o no pertenece a esta cuenta."
                 }
                 Unit
             }

@@ -9,6 +9,9 @@ object TareaValidator {
         require(tarea.titulo.trim().length <= 120) {
             "El título no puede superar 120 caracteres."
         }
+        require(tarea.descripcion.trim().length <= 500) {
+            "La descripción no puede superar 500 caracteres."
+        }
         require(tarea.estado in validStates) { "El estado seleccionado no es válido." }
         require(tarea.prioridad in validPriorities) { "La prioridad seleccionada no es válida." }
         require(tarea.categoria.isNotBlank() && tarea.categoria.trim().length <= 40) {

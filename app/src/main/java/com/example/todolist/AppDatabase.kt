@@ -27,7 +27,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["propietarioEmail", "estado", "createdAt"])]
+    indices = [Index(value = ["propietarioEmail", "eliminada", "estado", "createdAt"])]
 )
 data class TareaEntity(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
@@ -40,7 +40,11 @@ data class TareaEntity(
     val categoria: String,
     val propietarioEmail: String?,
     @ColumnInfo(defaultValue = "0")
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "''")
+    val descripcion: String = "",
+    @ColumnInfo(defaultValue = "0")
+    val eliminada: Boolean = false
 )
 
 enum class EstadoTarea {
@@ -61,11 +65,13 @@ interface TareaDao {
         """
         SELECT * FROM tabla_tareas
         WHERE propietarioEmail = :correo
+          AND eliminada = 0
           AND (:mostrarCompletadas OR estado != 'COMPLETADA')
           AND (:estado IS NULL OR estado = :estado)
           AND (
               :busqueda = '' OR
               titulo LIKE '%' || :busqueda || '%' COLLATE NOCASE OR
+              descripcion LIKE '%' || :busqueda || '%' COLLATE NOCASE OR
               categoria LIKE '%' || :busqueda || '%' COLLATE NOCASE
           )
         ORDER BY
@@ -85,6 +91,28 @@ interface TareaDao {
         orden: String
     ): List<TareaEntity>
 
+    @Query(
+        """
+        SELECT * FROM tabla_tareas
+        WHERE propietarioEmail = :correo
+          AND eliminada = 1
+          AND (
+              :busqueda = '' OR
+              titulo LIKE '%' || :busqueda || '%' COLLATE NOCASE OR
+              descripcion LIKE '%' || :busqueda || '%' COLLATE NOCASE OR
+              categoria LIKE '%' || :busqueda || '%' COLLATE NOCASE
+          )
+        ORDER BY
+          CASE WHEN :orden = 'PRIORIDAD' THEN
+            CASE prioridad WHEN 'Alta' THEN 0 WHEN 'Media' THEN 1 ELSE 2 END
+          END ASC,
+          CASE WHEN :orden = 'RECIENTES' THEN createdAt END DESC,
+          CASE WHEN :orden = 'TITULO' THEN titulo END COLLATE NOCASE ASC,
+          id DESC
+        """
+    )
+    fun buscarPapelera(correo: String, busqueda: String, orden: String): List<TareaEntity>
+
     @Insert
     fun insertarTarea(tarea: TareaEntity): Long
 
@@ -96,7 +124,8 @@ interface TareaDao {
             completada = :completada,
             estado = :estado,
             prioridad = :prioridad,
-            categoria = :categoria
+            categoria = :categoria,
+            descripcion = :descripcion
         WHERE id = :id AND propietarioEmail = :correo
         """
     )
@@ -108,11 +137,22 @@ interface TareaDao {
         completada: Boolean,
         estado: String,
         prioridad: String,
-        categoria: String
+        categoria: String,
+        descripcion: String
     ): Int
 
-    @Query("DELETE FROM tabla_tareas WHERE id = :id AND propietarioEmail = :correo")
-    fun eliminarTarea(id: Int, correo: String): Int
+    @Query(
+        "UPDATE tabla_tareas SET eliminada = 1 WHERE id = :id AND propietarioEmail = :correo AND eliminada = 0"
+    )
+    fun moverAPapelera(id: Int, correo: String): Int
+
+    @Query(
+        "UPDATE tabla_tareas SET eliminada = 0 WHERE id = :id AND propietarioEmail = :correo AND eliminada = 1"
+    )
+    fun restaurarTarea(id: Int, correo: String): Int
+
+    @Query("DELETE FROM tabla_tareas WHERE id = :id AND propietarioEmail = :correo AND eliminada = 1")
+    fun eliminarDefinitivamente(id: Int, correo: String): Int
 }
 
 @Entity(
@@ -139,7 +179,7 @@ interface UsuarioDao {
     fun eliminarPorCorreo(correo: String): Int
 }
 
-@Database(entities = [TareaEntity::class, UsuarioEntity::class], version = 4, exportSchema = false)
+@Database(entities = [TareaEntity::class, UsuarioEntity::class], version = 5, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun tareaDao(): TareaDao
     abstract fun usuarioDao(): UsuarioDao
@@ -236,6 +276,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tabla_tareas ADD COLUMN descripcion TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tabla_tareas ADD COLUMN eliminada INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "DROP INDEX IF EXISTS index_tabla_tareas_propietarioEmail_estado_createdAt"
+                )
+                db.execSQL(
+                    "CREATE INDEX index_tabla_tareas_propietarioEmail_eliminada_estado_createdAt " +
+                        "ON tabla_tareas(propietarioEmail, eliminada, estado, createdAt)"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -253,6 +307,7 @@ abstract class AppDatabase : RoomDatabase() {
                     "NEW.estado NOT IN ('PENDIENTE', 'EN_PROGRESO', 'COMPLETADA') OR " +
                     "NEW.prioridad NOT IN ('Alta', 'Media', 'Baja') OR " +
                     "length(trim(NEW.categoria)) NOT BETWEEN 1 AND 40 OR " +
+                    "length(trim(NEW.descripcion)) > 500 OR " +
                     "(NEW.estado = 'COMPLETADA') != (NEW.completada = 1)"
             db.execSQL(
                 """
@@ -282,7 +337,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "db_todolist"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .addCallback(integrityCallback)
                     .build()
                 INSTANCE = instance
