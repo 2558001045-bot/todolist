@@ -19,16 +19,8 @@ data class InicioSesionRequest(
     val password: String
 )
 
-data class InicioSesionApiResponse(
-    val success: Boolean,
-    val access: String? = null
-)
-
-data class ActualizarUsuarioRequest(
-    val name: String? = null,
-    val email: String? = null,
-    val password: String? = null,
-    val photoUrl: String? = null
+data class InicioSesionResponse(
+    val success: Boolean
 )
 
 data class TareaApi(
@@ -40,32 +32,16 @@ data class TareaApi(
     val fechaHora: String? = null,
     val estado: String? = null,
     val prioridad: String? = null,
-    val categoria: String? = null,
-    val groupId: String? = null,
-    val assigneeIds: List<String>? = null
+    val categoria: String? = null
 )
 
-data class CrearTareaRequest(
+data class GuardarTareaRequest(
     val title: String,
-    val userId: String,
-    val description: String? = null,
-    val completed: Boolean = false,
-    val fechaHora: String? = null,
-    val estado: String? = null,
-    val prioridad: String? = null,
-    val categoria: String? = null,
-    val groupId: String? = null,
-    val assigneeIds: List<String>? = null
-)
-
-data class ActualizarTareaRequest(
-    val title: String? = null,
+    val userId: String? = null,
     val description: String? = null,
     val completed: Boolean? = null,
     val fechaHora: String? = null,
     val estado: String? = null,
     val prioridad: String? = null,
-    val categoria: String? = null,
-    val groupId: String? = null,
-    val assigneeIds: List<String>? = null
+    val categoria: String? = null
 )

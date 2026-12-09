@@ -1,41 +1,63 @@
 package com.example.todolist.api
 
+import org.json.JSONObject
 import retrofit2.Response
+import java.io.IOException
+
+class ApiHttpException(message: String) : Exception(message)
 
 class TodoApiRepository(
     private val service: TodoApiService = RetrofitProvider.service
 ) {
-    suspend fun registrar(request: RegistroUsuarioRequest): Response<UsuarioApi> =
-        service.registrar(request)
+    suspend fun registrar(request: RegistroUsuarioRequest): UsuarioApi =
+        networkCall { service.registrar(request).requiredBody() }
 
-    suspend fun obtenerUsuarios(): Response<List<UsuarioApi>> =
-        service.obtenerUsuarios()
+    suspend fun obtenerUsuarios(): List<UsuarioApi> =
+        networkCall { service.obtenerUsuarios().requiredBody() }
 
-    suspend fun obtenerUsuario(id: String): Response<UsuarioApi> =
-        service.obtenerUsuario(id)
+    suspend fun iniciarSesion(request: InicioSesionRequest): InicioSesionResponse =
+        networkCall { service.iniciarSesion(request).requiredBody() }
 
-    suspend fun actualizarUsuario(
-        id: String,
-        request: ActualizarUsuarioRequest
-    ): Response<UsuarioApi> = service.actualizarUsuario(id, request)
+    suspend fun obtenerTareas(userId: String): List<TareaApi> =
+        networkCall { service.obtenerTareas(userId).requiredBody() }
 
-    suspend fun eliminarUsuario(id: String): Response<Unit> =
-        service.eliminarUsuario(id)
+    suspend fun crearTarea(request: GuardarTareaRequest): TareaApi =
+        networkCall { service.crearTarea(request).requiredBody() }
 
-    suspend fun iniciarSesion(request: InicioSesionRequest): Response<InicioSesionApiResponse> =
-        service.iniciarSesion(request)
+    suspend fun actualizarTarea(id: String, request: GuardarTareaRequest): TareaApi =
+        networkCall { service.actualizarTarea(id, request).requiredBody() }
 
-    suspend fun obtenerTareas(userId: String): Response<List<TareaApi>> =
-        service.obtenerTareas(userId)
+    suspend fun eliminarTarea(id: String) {
+        networkCall { service.eliminarTarea(id).requireSuccess() }
+    }
 
-    suspend fun crearTarea(request: CrearTareaRequest): Response<TareaApi> =
-        service.crearTarea(request)
+    private fun <T> Response<T>.requiredBody(): T {
+        requireSuccess()
+        return body() ?: throw ApiHttpException("El servidor devolvió una respuesta vacía.")
+    }
 
-    suspend fun actualizarTarea(
-        id: String,
-        request: ActualizarTareaRequest
-    ): Response<TareaApi> = service.actualizarTarea(id, request)
+    private fun Response<*>.requireSuccess() {
+        if (isSuccessful) return
+        val errorText = errorBody()?.string().orEmpty()
+        val message = runCatching {
+            val json = JSONObject(errorText)
+            json.optString("message").takeIf(String::isNotBlank)
+                ?: json.optString("error").takeIf(String::isNotBlank)
+        }.getOrNull()
+        throw ApiHttpException(
+            message ?: errorText.takeIf(String::isNotBlank)
+            ?: "El servidor respondió con el código HTTP ${code()}."
+        )
+    }
 
-    suspend fun eliminarTarea(id: String): Response<Unit> =
-        service.eliminarTarea(id)
+    private suspend fun <T> networkCall(call: suspend () -> T): T = try {
+        call()
+    } catch (error: ApiHttpException) {
+        throw error
+    } catch (error: IOException) {
+        throw IOException(
+            "No se pudo conectar con el servidor. Verifica la conexión y vuelve a intentarlo.",
+            error
+        )
+    }
 }

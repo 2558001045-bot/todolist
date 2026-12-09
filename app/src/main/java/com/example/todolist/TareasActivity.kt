@@ -34,6 +34,7 @@ import java.util.Locale
 class TareasActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var correoUsuario: String
     private lateinit var nombreUsuario: String
+    private lateinit var serverUserId: String
     private lateinit var viewModel: TareasViewModel
     private lateinit var contenedorTareas: LinearLayout
     private lateinit var tvProgreso: TextView
@@ -67,7 +68,8 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
             ?.trim()
             ?.lowercase(Locale.ROOT)
             .orEmpty()
-        if (correoUsuario.isBlank()) {
+        serverUserId = LocalPreferences.userId(this).orEmpty()
+        if (correoUsuario.isBlank() || serverUserId.isBlank()) {
             volverAlLogin()
             return
         }
@@ -79,7 +81,7 @@ class TareasActivity : AppCompatActivity(), SensorEventListener {
         val database = AppDatabase.obtenerBaseDatos(this)
         viewModel = ViewModelProvider(
             this,
-            TareasViewModel.Factory(TareaRepository(database))
+            TareasViewModel.Factory(TareaRepository(database, serverUserId))
         )[TareasViewModel::class.java]
         appSettingsRepository = AppSettingsRepository(this)
 
