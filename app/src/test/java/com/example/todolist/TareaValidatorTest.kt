@@ -26,6 +26,16 @@ class TareaValidatorTest {
     }
 
     @Test
+    fun descriptionIsOptionalButLimitedTo500Characters() {
+        TareaValidator.validar(task(descripcion = ""))
+        TareaValidator.validar(task(descripcion = "  "))
+        TareaValidator.validar(task(descripcion = "x".repeat(500)))
+        assertThrows(IllegalArgumentException::class.java) {
+            TareaValidator.validar(task(descripcion = "x".repeat(501)))
+        }
+    }
+
+    @Test
     fun rejectsUnsupportedPriorityAndOwnerlessTask() {
         assertThrows(IllegalArgumentException::class.java) {
             TareaValidator.validar(task(prioridad = "Urgente"))
@@ -39,7 +49,8 @@ class TareaValidatorTest {
         titulo: String = "Preparar entrega",
         estado: String = EstadoTarea.PENDIENTE.name,
         prioridad: String = "Media",
-        propietarioEmail: String? = "ana@example.com"
+        propietarioEmail: String? = "ana@example.com",
+        descripcion: String = ""
     ) = TareaEntity(
         titulo = titulo,
         fechaHora = "2026-11-09",
@@ -47,6 +58,7 @@ class TareaValidatorTest {
         estado = estado,
         prioridad = prioridad,
         categoria = "Escuela",
-        propietarioEmail = propietarioEmail
+        propietarioEmail = propietarioEmail,
+        descripcion = descripcion
     )
 }

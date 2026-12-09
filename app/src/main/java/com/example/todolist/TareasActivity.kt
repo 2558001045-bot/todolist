@@ -3,6 +3,10 @@ package com.example.todolist
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -27,7 +31,7 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-class TareasActivity : AppCompatActivity() {
+class TareasActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var correoUsuario: String
     private lateinit var nombreUsuario: String
     private lateinit var serverUserId: String
@@ -37,7 +41,25 @@ class TareasActivity : AppCompatActivity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var tvVacio: TextView
     private lateinit var appSettingsRepository: AppSettingsRepository
+    private lateinit var btnModoMovimiento: MaterialButton
+    private lateinit var tvEstadoMovimiento: TextView
+    private lateinit var tvTareaEnfoque: TextView
+    private lateinit var sensorManager: SensorManager
+    private var accelerometer: Sensor? = null
+    private var gyroscope: Sensor? = null
+    private var motionSensorsEnabled = false
+    private var sensorListenersRegistered = false
+    private var accelerometerListening = false
+    private var gyroscopeListening = false
+    private var lastSensorUiUpdateNanos = 0L
+    private var accelerometerReading = "sin lectura"
+    private var gyroscopeReading = "sin lectura"
+    private var motionFeedback = "Control desactivado."
+    private var tareasVisibles: List<TareaEntity> = emptyList()
+    private var tareaEnfoqueId: Int? = null
+    private val gestureDetector = MotionGestureDetector()
     private var filtroActual: EstadoTarea? = null
+    private var mostrandoPapelera = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         LocalPreferences.applyTheme(this)
@@ -68,6 +90,14 @@ class TareasActivity : AppCompatActivity() {
         tvProgreso = findViewById(R.id.tvProgresoTareas)
         progressBar = findViewById(R.id.progressBarTareas)
         tvVacio = findViewById(R.id.tvListaVacia)
+        btnModoMovimiento = findViewById(R.id.btnModoMovimiento)
+        tvEstadoMovimiento = findViewById(R.id.tvEstadoMovimiento)
+        tvTareaEnfoque = findViewById(R.id.tvTareaEnfoque)
+        sensorManager = checkNotNull(getSystemService(SensorManager::class.java)) {
+            "El servicio de sensores no está disponible."
+        }
+        accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        gyroscope = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
 
         findViewById<TextView>(R.id.tvSaludoUsuario).text = "Hola, $nombreUsuario 👋"
         findViewById<TextView>(R.id.tvFechaActual).text =
@@ -78,9 +108,11 @@ class TareasActivity : AppCompatActivity() {
         findViewById<FloatingActionButton>(R.id.fabCrearTarea).setOnClickListener {
             mostrarDialogoTarea()
         }
+        configurarModoMovimiento()
 
         configurarFiltros()
         configurarBusquedaYOrden()
+        configurarPapelera()
         viewModel.tareas.observe(this) { renderizarTareas(it) }
         viewModel.error.observe(this) { error ->
             if (!error.isNullOrBlank()) {
@@ -98,10 +130,57 @@ class TareasActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (motionSensorsEnabled) registrarSensoresMovimiento()
         if (::viewModel.isInitialized) {
             viewModel.refrescar()
         }
     }
+
+    override fun onPause() {
+        desregistrarSensoresMovimiento()
+        super.onPause()
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        if (!motionSensorsEnabled) return
+
+        val x = event.values[0]
+        val y = event.values[1]
+        val z = event.values[2]
+        when (event.sensor.type) {
+            Sensor.TYPE_ACCELEROMETER -> {
+                accelerometerReading = String.format(
+                    Locale.getDefault(),
+                    "%.1f, %.1f, %.1f m/s²",
+                    x,
+                    y,
+                    z
+                )
+                if (gestureDetector.detectShake(x, y, z, event.timestamp / 1_000_000L)) {
+                    seleccionarTareaAleatoria()
+                }
+            }
+            Sensor.TYPE_GYROSCOPE -> {
+                gyroscopeReading = String.format(
+                    Locale.getDefault(),
+                    "%.1f, %.1f, %.1f rad/s",
+                    x,
+                    y,
+                    z
+                )
+                if (gestureDetector.detectRotation(x, y, z, event.timestamp / 1_000_000L)) {
+                    recorrerTareasPendientes()
+                }
+            }
+        }
+
+        if (event.timestamp - lastSensorUiUpdateNanos >= 250_000_000L) {
+            lastSensorUiUpdateNanos = event.timestamp
+            actualizarEstadoMovimiento()
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     private fun volverAlLogin() {
         startActivity(
@@ -110,6 +189,134 @@ class TareasActivity : AppCompatActivity() {
             }
         )
         finish()
+    }
+
+    private fun configurarModoMovimiento() {
+        btnModoMovimiento.setOnClickListener {
+            if (motionSensorsEnabled) {
+                motionSensorsEnabled = false
+                desregistrarSensoresMovimiento()
+                motionFeedback = "Control desactivado."
+                btnModoMovimiento.setText(R.string.motion_enable)
+            } else {
+                if (accelerometer == null && gyroscope == null) {
+                    motionFeedback = "Este dispositivo no tiene acelerómetro ni giroscopio."
+                    actualizarEstadoMovimiento()
+                    return@setOnClickListener
+                }
+                motionSensorsEnabled = true
+                btnModoMovimiento.setText(R.string.motion_disable)
+                registrarSensoresMovimiento()
+            }
+            actualizarEstadoMovimiento()
+        }
+        actualizarEstadoMovimiento()
+    }
+
+    private fun registrarSensoresMovimiento() {
+        if (sensorListenersRegistered || !motionSensorsEnabled) return
+        accelerometerListening = accelerometer?.let {
+            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+        } ?: false
+        gyroscopeListening = gyroscope?.let {
+            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+        } ?: false
+        sensorListenersRegistered = accelerometerListening || gyroscopeListening
+        if (!sensorListenersRegistered) {
+            motionSensorsEnabled = false
+            btnModoMovimiento.setText(R.string.motion_enable)
+            motionFeedback = "No fue posible iniciar los sensores disponibles."
+        } else {
+            val unavailable = buildList {
+                if (!accelerometerListening) add("acelerómetro")
+                if (!gyroscopeListening) add("giroscopio")
+            }
+            motionFeedback = if (unavailable.isEmpty()) {
+                "Activo: sacude para elegir una tarea y gira el teléfono para recorrer pendientes."
+            } else {
+                "Activo con disponibilidad parcial; no disponible: ${unavailable.joinToString()}."
+            }
+        }
+        actualizarEstadoMovimiento()
+    }
+
+    private fun desregistrarSensoresMovimiento() {
+        if (sensorListenersRegistered) {
+            sensorManager.unregisterListener(this)
+            sensorListenersRegistered = false
+        }
+        accelerometerListening = false
+        gyroscopeListening = false
+    }
+
+    private fun seleccionarTareaAleatoria() {
+        val pendientes = tareasVisibles.filter { it.estado == EstadoTarea.PENDIENTE.name }
+        val siguiente = if (pendientes.size > 1) {
+            pendientes.filter { it.id != tareaEnfoqueId }.randomOrNull()
+        } else {
+            pendientes.firstOrNull()
+        }
+        if (siguiente == null) {
+            motionFeedback = "Sacudida detectada; no hay tareas pendientes visibles."
+            actualizarEstadoMovimiento()
+            return
+        }
+        tareaEnfoqueId = siguiente.id
+        motionFeedback = "Sacudida detectada: tarea seleccionada al azar."
+        renderizarTareas(tareasVisibles)
+        actualizarEstadoMovimiento()
+    }
+
+    private fun recorrerTareasPendientes() {
+        val pendientes = tareasVisibles.filter { it.estado == EstadoTarea.PENDIENTE.name }
+        if (pendientes.isEmpty()) {
+            motionFeedback = "Giro detectado; no hay tareas pendientes visibles."
+            actualizarEstadoMovimiento()
+            return
+        }
+        val currentIndex = pendientes.indexOfFirst { it.id == tareaEnfoqueId }
+        val next = pendientes[(currentIndex + 1) % pendientes.size]
+        tareaEnfoqueId = next.id
+        motionFeedback = "Giro detectado: tarea pendiente siguiente."
+        renderizarTareas(tareasVisibles)
+        actualizarEstadoMovimiento()
+    }
+
+    private fun actualizarEstadoMovimiento() {
+        if (!::tvEstadoMovimiento.isInitialized) return
+        val unavailable = buildList {
+            if ((motionSensorsEnabled && !accelerometerListening) ||
+                (!motionSensorsEnabled && accelerometer == null)
+            ) {
+                add("acelerómetro")
+            }
+            if ((motionSensorsEnabled && !gyroscopeListening) ||
+                (!motionSensorsEnabled && gyroscope == null)
+            ) {
+                add("giroscopio")
+            }
+        }
+        val availability = when {
+            unavailable.isEmpty() -> "Acelerómetro y giroscopio disponibles."
+            unavailable.size == 2 -> "No hay sensores de movimiento disponibles."
+            else -> "No disponible: ${unavailable.joinToString()}."
+        }
+        tvEstadoMovimiento.text = buildString {
+            append(motionFeedback)
+            append('\n')
+            append(availability)
+            append("\nAcelerómetro: ")
+            append(if (motionSensorsEnabled) accelerometerReading else "desactivado")
+            append("\nGiroscopio: ")
+            append(if (motionSensorsEnabled) gyroscopeReading else "desactivado")
+        }
+        actualizarTareaEnfoque()
+    }
+
+    private fun actualizarTareaEnfoque() {
+        val task = tareasVisibles.firstOrNull { it.id == tareaEnfoqueId }
+        tvTareaEnfoque.text = task?.let { "Tarea en enfoque: ${it.titulo}" }
+            ?: "Tarea en enfoque: ninguna"
     }
 
     private fun configurarFiltros() {
@@ -173,10 +380,30 @@ class TareasActivity : AppCompatActivity() {
         }
     }
 
+    private fun configurarPapelera() {
+        findViewById<MaterialButton>(R.id.btnPapeleraTareas).setOnClickListener {
+            mostrandoPapelera = !mostrandoPapelera
+            findViewById<MaterialButton>(R.id.btnPapeleraTareas).setText(
+                if (mostrandoPapelera) R.string.task_trash_close else R.string.task_trash_open
+            )
+            findViewById<View>(R.id.contenedorFiltrosTareas).visibility =
+                if (mostrandoPapelera) View.GONE else View.VISIBLE
+            findViewById<View>(R.id.spOrdenTareas).visibility =
+                if (mostrandoPapelera) View.GONE else View.VISIBLE
+            findViewById<FloatingActionButton>(R.id.fabCrearTarea).visibility =
+                if (mostrandoPapelera) View.GONE else View.VISIBLE
+            viewModel.definirPapelera(mostrandoPapelera)
+        }
+    }
+
     private fun renderizarTareas(tareas: List<TareaEntity>) {
+        tareasVisibles = tareas
+        if (tareas.none { it.id == tareaEnfoqueId }) tareaEnfoqueId = null
         contenedorTareas.removeAllViews()
         tvVacio.visibility = if (tareas.isEmpty()) View.VISIBLE else View.GONE
-        tvVacio.text = if (filtroActual == null) {
+        tvVacio.text = if (mostrandoPapelera) {
+            getString(R.string.task_trash_empty)
+        } else if (filtroActual == null) {
             "No se encontraron tareas. Pulsa + para crear una."
         } else {
             "No hay tareas en este estado."
@@ -184,9 +411,14 @@ class TareasActivity : AppCompatActivity() {
         tareas.forEach { tarea -> contenedorTareas.addView(crearTarjetaTarea(tarea)) }
 
         val completadas = tareas.count { it.estado == EstadoTarea.COMPLETADA.name }
-        tvProgreso.text = "Progreso: $completadas/${tareas.size} tareas visibles"
+        tvProgreso.text = if (mostrandoPapelera) {
+            "En papelera: ${tareas.size} tareas"
+        } else {
+            "Progreso: $completadas/${tareas.size} tareas visibles"
+        }
         progressBar.max = tareas.size.coerceAtLeast(1)
-        progressBar.progress = completadas
+        progressBar.progress = if (mostrandoPapelera) 0 else completadas
+        if (::tvTareaEnfoque.isInitialized) actualizarTareaEnfoque()
     }
 
     private fun crearTarjetaTarea(tarea: TareaEntity): View {
@@ -194,22 +426,35 @@ class TareasActivity : AppCompatActivity() {
             radius = dp(12).toFloat()
             cardElevation = dp(2).toFloat()
             setCardBackgroundColor(getColor(R.color.card_background))
+            if (tarea.id == tareaEnfoqueId) {
+                strokeWidth = dp(2)
+                strokeColor = Color.rgb(79, 70, 229)
+            }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(8) }
             isClickable = true
             isFocusable = true
-            setOnClickListener { mostrarDialogoTarea(tarea) }
+            setOnClickListener {
+                if (!mostrandoPapelera) mostrarDialogoTarea(tarea)
+            }
             setOnLongClickListener {
-                confirmarEliminacion(tarea)
-                true
+                if (mostrandoPapelera) {
+                    false
+                } else {
+                    confirmarEliminacion(tarea)
+                    true
+                }
             }
         }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
         val status = MaterialButton(this).apply {
             text = etiquetaEstado(tarea.estado)
@@ -232,28 +477,37 @@ class TareasActivity : AppCompatActivity() {
             setTextColor(getColor(R.color.text_primary))
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
-        val details = TextView(this).apply {
-
-            textSize = 12f
-            setTextColor(getColor(R.color.text_secondary))
-            gravity = Gravity.CENTER_VERTICAL
-        }
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(6), 0, 0, 0)
         }
-        val detailsParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        actions.addView(details, detailsParams)
-        actions.addView(taskAction("Edit", textColor = Color.WHITE) {
-            mostrarDialogoTarea(tarea)
-        })
-        actions.addView(taskAction("Eliminar", textColor = Color.WHITE) { confirmarEliminacion(tarea) })
         textColumn.addView(title)
-        row.addView(status)
+        if (!mostrandoPapelera) row.addView(status)
         row.addView(textColumn)
-        card.addView(row)
-        card.addView(actions)
+        val description = TextView(this).apply {
+            text = tarea.descripcion
+            textSize = 13f
+            setTextColor(getColor(R.color.text_secondary))
+            visibility = if (tarea.descripcion.isBlank()) View.GONE else View.VISIBLE
+        }
+        textColumn.addView(description)
+        content.addView(row)
+        if (mostrandoPapelera) {
+            actions.addView(taskAction("Restaurar") { restaurarTarea(tarea) })
+            actions.addView(taskAction("Eliminar") {
+                confirmarEliminacionDefinitiva(tarea)
+            })
+        } else {
+            actions.addView(taskAction("Editar", textColor = Color.WHITE) {
+                mostrarDialogoTarea(tarea)
+            })
+            actions.addView(taskAction("Eliminar", textColor = Color.WHITE) {
+                confirmarEliminacion(tarea)
+            })
+        }
+        content.addView(actions)
+        card.addView(content)
         return card
     }
 
@@ -296,6 +550,8 @@ class TareasActivity : AppCompatActivity() {
             if (tarea == null) "Crear Nueva Tarea" else "Editar Tarea"
         val titleField = view.findViewById<TextInputEditText>(R.id.etTituloTarea)
         titleField.setText(tarea?.titulo.orEmpty())
+        val descriptionField = view.findViewById<TextInputEditText>(R.id.etDescripcionTarea)
+        descriptionField.setText(tarea?.descripcion.orEmpty())
 
         var priority = tarea?.prioridad ?: "Alta"
         var category = tarea?.categoria ?: "Escuela"
@@ -349,6 +605,11 @@ class TareasActivity : AppCompatActivity() {
                     titleField.error = "El título no puede superar 120 caracteres"
                     return@setOnClickListener
                 }
+                val description = descriptionField.text?.toString()?.trim().orEmpty()
+                if (description.length > 500) {
+                    descriptionField.error = "La descripción no puede superar 500 caracteres"
+                    return@setOnClickListener
+                }
                 val savedTask = TareaEntity(
                     id = tarea?.id ?: 0,
                     titulo = title,
@@ -361,7 +622,8 @@ class TareasActivity : AppCompatActivity() {
                     prioridad = priority,
                     categoria = category,
                     propietarioEmail = correoUsuario,
-                    createdAt = tarea?.createdAt ?: System.currentTimeMillis()
+                    createdAt = tarea?.createdAt ?: System.currentTimeMillis(),
+                    descripcion = description
                 )
                 if (tarea == null) {
                     viewModel.crear(savedTask) { result ->
@@ -402,14 +664,39 @@ class TareasActivity : AppCompatActivity() {
 
     private fun confirmarEliminacion(tarea: TareaEntity) {
         AlertDialog.Builder(this)
-            .setTitle("Eliminar tarea")
-            .setMessage("¿Quieres eliminar “${tarea.titulo}”?")
+            .setTitle("Mover a papelera")
+            .setMessage("¿Quieres mover “${tarea.titulo}” a la papelera? Podrás restaurarla después.")
             .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Eliminar") { _, _ ->
+            .setPositiveButton("Mover") { _, _ ->
                 viewModel.eliminar(tarea.id) { result ->
                     result.onSuccess {
                         viewModel.refrescar()
-                        Toast.makeText(this, "Tarea eliminada", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Tarea movida a la papelera", Toast.LENGTH_SHORT).show()
+                    }.onFailure { mostrarError(it) }
+                }
+            }
+            .show()
+    }
+
+    private fun restaurarTarea(tarea: TareaEntity) {
+        viewModel.restaurar(tarea.id) { result ->
+            result.onSuccess {
+                viewModel.refrescar()
+                Toast.makeText(this, "Tarea restaurada", Toast.LENGTH_SHORT).show()
+            }.onFailure { mostrarError(it) }
+        }
+    }
+
+    private fun confirmarEliminacionDefinitiva(tarea: TareaEntity) {
+        AlertDialog.Builder(this)
+            .setTitle("Eliminar definitivamente")
+            .setMessage("“${tarea.titulo}” se eliminará permanentemente y no podrá restaurarse.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Eliminar") { _, _ ->
+                viewModel.eliminarDefinitivamente(tarea.id) { result ->
+                    result.onSuccess {
+                        viewModel.refrescar()
+                        Toast.makeText(this, "Tarea eliminada definitivamente", Toast.LENGTH_SHORT).show()
                     }.onFailure { mostrarError(it) }
                 }
             }

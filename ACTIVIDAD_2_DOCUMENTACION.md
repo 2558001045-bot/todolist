@@ -16,7 +16,7 @@
 
 Preparar la aplicación TODO List para comunicarse con un servidor HTTP mediante una API REST. El cliente Android usa Kotlin, Retrofit y Gson para enviar solicitudes, recibir JSON y revisar los códigos de respuesta.
 
-El proyecto todavía no cuenta con un servidor ni con una URL de API. Por eso este trabajo deja lista la capa cliente y propone un contrato de API para solicitarlo. Las rutas que aparecen en este documento son una propuesta, no direcciones confirmadas por un backend.
+El proyecto Android incluye una capa cliente Retrofit para el backend existente de TODO List. El backend no está incluido en este repositorio. La sección 4 documenta el contrato real conocido y distingue sus limitaciones de seguridad.
 
 # 2. Conceptos solicitados
 
@@ -34,7 +34,7 @@ HTTP transmite los datos sin cifrado de transporte. HTTPS utiliza TLS para cifra
 
 ## 2.4 ¿Qué es una API REST?
 
-Es una interfaz web organizada alrededor de recursos, por ejemplo `users` y `tasks`. Usa métodos HTTP para consultar o modificar esos recursos. Por ejemplo, `GET /tasks` consulta tareas y `POST /tasks` registra una nueva.
+Es una interfaz web organizada alrededor de recursos, por ejemplo `users` y `tasks`. Usa métodos HTTP para consultar o modificar esos recursos. En este backend, `GET /users` lista usuarios y `GET /users/{id}/tasks` consulta las tareas asociadas a un usuario.
 
 ## 2.5 ¿Qué diferencia existe entre GET, POST, PUT, PATCH y DELETE?
 
@@ -46,7 +46,7 @@ Es una interfaz web organizada alrededor de recursos, por ejemplo `users` y `tas
 | `PATCH` | Cambiar solo algunos campos | `PATCH /tasks/15` |
 | `DELETE` | Eliminar un recurso | `DELETE /tasks/15` |
 
-La API propuesta usa `PUT` para actualizar la tarea completa. Si el servidor implementa actualizaciones parciales, puede ofrecer además un endpoint `PATCH`.
+El backend actual usa `PATCH` para actualizaciones parciales de usuarios y tareas.
 
 ## 2.6 ¿Qué es JSON y por qué se utiliza?
 
@@ -69,9 +69,9 @@ Los encabezados transportan metadatos de la solicitud o respuesta. Algunos ejemp
 
 - `Content-Type: application/json`: el cuerpo contiene JSON.
 - `Accept: application/json`: el cliente espera JSON.
-- `Authorization: Bearer <token>`: identifica una sesión autenticada.
+- `Authorization: Bearer <token>`: es un mecanismo común, pero el backend de este proyecto no emite ni utiliza tokens Bearer.
 
-Los encabezados no deben incluir contraseñas ni tokens en registros de depuración.
+Las contraseñas no deben aparecer en registros. El backend actual no implementa autorización para restringir el acceso a sus rutas.
 
 ## 2.8 ¿Qué significan los códigos HTTP 200, 201, 400, 401, 404 y 500?
 
@@ -84,7 +84,7 @@ Los encabezados no deben incluir contraseñas ni tokens en registros de depuraci
 | `404 Not Found` | No se encontró el recurso | ID de tarea inexistente |
 | `500 Internal Server Error` | Error inesperado del servidor | Fallo al procesar una operación |
 
-El cliente debe revisar `isSuccessful` y `code()`; no debe asumir que una solicitud funcionó solo porque Retrofit no lanzó una excepción.
+El cliente debe revisar `isSuccessful` y `code()`; no debe asumir que una solicitud funcionó solo porque Retrofit no lanzó una excepción. En el backend de este proyecto, un rechazo de login puede ser HTTP `200` con `success:false`.
 
 ## 2.9 ¿Qué es Retrofit y qué ventajas ofrece?
 
@@ -129,65 +129,48 @@ En `app/src/main/AndroidManifest.xml`, el permiso se declara antes de `<applicat
 <uses-permission android:name="android.permission.INTERNET" />
 ```
 
-Este permiso no muestra una ventana de autorización al usuario. No se habilitó tráfico HTTP sin cifrar; la URL real debe usar HTTPS.
+Este permiso no muestra una ventana de autorización al usuario. La variante debug permite HTTP para el backend local de pruebas; HTTP no cifra credenciales y debe limitarse a una red de prueba confiable. La variante release no permite tráfico HTTP sin cifrar.
 
 ## Paso 3. Modelos de datos
 
 **Archivo:** `app/src/main/java/com/example/todolist/api/ApiModels.kt`
 
-Los modelos describen el JSON propuesto. Las peticiones de registro e inicio de sesión incluyen la contraseña para que el servidor la valide y almacene con hash seguro. La contraseña nunca se incluye en `UsuarioApi`.
+Los modelos reflejan el contrato del backend. Los IDs de usuarios y tareas son UUID representados como `String`. Las credenciales de login usan `{name, password}`; la respuesta `{success}` no es un token ni autoriza las solicitudes posteriores.
 
 ```kotlin
 package com.example.todolist.api
 
 data class UsuarioApi(
-    val id: Int,
-    val nombre: String,
-    val correo: String
+    val id: String,
+    val name: String,
+    val email: String,
+    val photoUrl: String? = null
 )
 
 data class RegistroUsuarioRequest(
-    val nombre: String,
-    val correo: String,
-    val contrasena: String
+    val name: String,
+    val email: String,
+    val password: String,
+    val photoUrl: String = ""
 )
 
 data class InicioSesionRequest(
-    val correo: String,
-    val contrasena: String
+    val name: String,
+    val password: String
 )
 
-data class ActualizarUsuarioRequest(
-    val nombre: String,
-    val correo: String
-)
-
-data class SesionApiResponse(
-    val usuario: UsuarioApi,
-    val token: String
-)
+data class InicioSesionApiResponse(val success: Boolean, val access: String? = null)
 
 data class TareaApi(
-    val id: Int,
-    val titulo: String,
-    val fechaHora: String,
-    val completada: Boolean,
-    val estado: String,
-    val prioridad: String,
-    val categoria: String
-)
-
-data class GuardarTareaRequest(
-    val titulo: String,
-    val fechaHora: String,
-    val estado: String,
-    val prioridad: String,
-    val categoria: String
-)
-
-data class ErrorApiResponse(
-    val codigo: String? = null,
-    val mensaje: String? = null
+    val id: String,
+    val title: String,
+    val userId: String,
+    val description: String? = null,
+    val completed: Boolean? = null,
+    val fechaHora: String? = null,
+    val estado: String? = null,
+    val prioridad: String? = null,
+    val categoria: String? = null
 )
 ```
 
@@ -195,7 +178,7 @@ data class ErrorApiResponse(
 
 **Archivo:** `app/src/main/java/com/example/todolist/api/TodoApiService.kt`
 
-Las rutas de esta interfaz son las rutas propuestas en el contrato de la sección 4. `Response<T>` permite revisar el código HTTP y el cuerpo recibido.
+Las rutas de esta interfaz corresponden al contrato del backend de la sección 4. `Response<T>` permite revisar el código HTTP y el cuerpo recibido.
 
 ```kotlin
 package com.example.todolist.api
@@ -204,60 +187,59 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
-import retrofit2.http.Header
+import retrofit2.http.PATCH
 import retrofit2.http.POST
-import retrofit2.http.PUT
 import retrofit2.http.Path
 
 interface TodoApiService {
-    @POST("auth/register")
+    @POST("users")
     suspend fun registrar(
         @Body request: RegistroUsuarioRequest
-    ): Response<SesionApiResponse>
+    ): Response<UsuarioApi>
+
+    @GET("users")
+    suspend fun obtenerUsuarios(): Response<List<UsuarioApi>>
 
     @POST("auth/login")
     suspend fun iniciarSesion(
         @Body request: InicioSesionRequest
-    ): Response<SesionApiResponse>
+    ): Response<InicioSesionApiResponse>
 
-    @GET("users/me")
+    @GET("users/{id}")
     suspend fun obtenerUsuario(
-        @Header("Authorization") authorization: String
+        @Path("id") id: String
     ): Response<UsuarioApi>
 
-    @PUT("users/me")
+    @PATCH("users/{id}")
     suspend fun actualizarUsuario(
-        @Header("Authorization") authorization: String,
+        @Path("id") id: String,
         @Body request: ActualizarUsuarioRequest
     ): Response<UsuarioApi>
 
-    @DELETE("users/me")
+    @DELETE("users/{id}")
     suspend fun eliminarUsuario(
-        @Header("Authorization") authorization: String
+        @Path("id") id: String
     ): Response<Unit>
 
-    @GET("tasks")
+    @GET("users/{userId}/tasks")
     suspend fun obtenerTareas(
-        @Header("Authorization") authorization: String
+        @Path("userId") userId: String
     ): Response<List<TareaApi>>
 
     @POST("tasks")
     suspend fun crearTarea(
-        @Header("Authorization") authorization: String,
-        @Body request: GuardarTareaRequest
+        @Body request: CrearTareaRequest
     ): Response<TareaApi>
 
-    @PUT("tasks/{id}")
+    @PATCH("tasks/{id}")
     suspend fun actualizarTarea(
-        @Header("Authorization") authorization: String,
-        @Path("id") id: Int,
-        @Body request: GuardarTareaRequest
+        @Path("id") id: String,
+        @Body request: ActualizarTareaRequest
     ): Response<TareaApi>
 
     @DELETE("tasks/{id}")
     suspend fun eliminarTarea(
-        @Header("Authorization") authorization: String,
-        @Path("id") id: Int
+        @Path("id") id: String
     ): Response<Unit>
 }
 ```
@@ -269,30 +251,46 @@ interface TodoApiService {
 ```kotlin
 package com.example.todolist.api
 
+import com.example.todolist.BuildConfig
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 object RetrofitProvider {
-    // URL de ejemplo; reemplazarla cuando el servidor real esté disponible.
-    private const val BASE_URL = "https://api.example.com/v1/"
-
     val service: TodoApiService by lazy {
+        val baseUrl = validarBaseUrl(BuildConfig.TODO_API_BASE_URL)
         Retrofit.Builder()
-            .baseUrl(BASE_URL)
+            .baseUrl(baseUrl)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(TodoApiService::class.java)
     }
+
+    internal fun validarBaseUrl(baseUrl: String): String {
+        val normalized = baseUrl.trim()
+        require(normalized.isNotEmpty())
+        val uri = java.net.URI(normalized)
+        val path = uri.path.orEmpty()
+        require(
+            (uri.scheme.equals("http", ignoreCase = true) ||
+                uri.scheme.equals("https", ignoreCase = true)) &&
+                !uri.host.isNullOrBlank() &&
+                uri.userInfo == null &&
+                uri.query == null &&
+                uri.fragment == null &&
+                path.endsWith('/')
+        )
+        return normalized
+    }
 }
 ```
 
-`https://api.example.com/v1/` es un marcador de ejemplo, no un servidor funcional. Retrofit exige que la URL base termine con `/`. Cuando se entregue el servidor, hay que reemplazarla por la URL HTTPS real.
+La URL se recibe en `BuildConfig.TODO_API_BASE_URL`; se configura con la variable de entorno `TODO_API_BASE_URL` o la propiedad Gradle `-PtodoApiBaseUrl=...`, y debe terminar con `/`. La app mantiene HTTP para el servidor local de pruebas; la variante debug permite cleartext, pero HTTP no cifra credenciales y solo debe usarse en una red confiable. La variante release no permite HTTP.
 
 ## Paso 6. Consumir la API
 
 **Archivo:** `app/src/main/java/com/example/todolist/api/TodoApiRepository.kt`
 
-Este repositorio centraliza las llamadas y construye el encabezado Bearer para las rutas protegidas:
+Este repositorio centraliza las llamadas del contrato actual. No construye encabezados Bearer porque el servidor no ofrece autorización por token:
 
 ```kotlin
 package com.example.todolist.api
@@ -302,54 +300,39 @@ import retrofit2.Response
 class TodoApiRepository(
     private val service: TodoApiService = RetrofitProvider.service
 ) {
-    suspend fun registrar(request: RegistroUsuarioRequest): Response<SesionApiResponse> =
+    suspend fun registrar(request: RegistroUsuarioRequest): Response<UsuarioApi> =
         service.registrar(request)
 
-    suspend fun iniciarSesion(request: InicioSesionRequest): Response<SesionApiResponse> =
+    suspend fun obtenerUsuarios(): Response<List<UsuarioApi>> =
+        service.obtenerUsuarios()
+
+    suspend fun iniciarSesion(request: InicioSesionRequest): Response<InicioSesionApiResponse> =
         service.iniciarSesion(request)
 
-    suspend fun obtenerUsuario(token: String): Response<UsuarioApi> =
-        service.obtenerUsuario(token.bearer())
-
-    suspend fun actualizarUsuario(
-        token: String,
-        request: ActualizarUsuarioRequest
-    ): Response<UsuarioApi> = service.actualizarUsuario(token.bearer(), request)
-
-    suspend fun eliminarUsuario(token: String): Response<Unit> =
-        service.eliminarUsuario(token.bearer())
-
-    suspend fun obtenerTareas(token: String): Response<List<TareaApi>> =
-        service.obtenerTareas(token.bearer())
-
-    suspend fun crearTarea(
-        token: String,
-        request: GuardarTareaRequest
-    ): Response<TareaApi> = service.crearTarea(token.bearer(), request)
-
-    suspend fun actualizarTarea(
-        token: String,
-        id: Int,
-        request: GuardarTareaRequest
-    ): Response<TareaApi> = service.actualizarTarea(token.bearer(), id, request)
-
-    suspend fun eliminarTarea(token: String, id: Int): Response<Unit> =
-        service.eliminarTarea(token.bearer(), id)
-
-    private fun String.bearer(): String {
-        require(isNotBlank()) { "El token de sesión no puede estar vacío." }
-        return "Bearer $this"
-    }
+    suspend fun obtenerTareas(userId: String): Response<List<TareaApi>> =
+        service.obtenerTareas(userId)
 }
 ```
 
-Ejemplo de uso desde una pantalla o ViewModel. La solicitud se inicia dentro de una corrutina; el ejemplo verifica tanto el código de respuesta como la presencia del cuerpo:
+La acción de Configuración normaliza el correo (`trim` y minúsculas), busca el usuario por `GET /users`, envía `POST /auth/login` con el `name` encontrado y la contraseña, y solo si `success` es `true` consulta `GET /users/{id}/tasks`. La respuesta se revisa antes de mostrarse; los estados HTTP, credenciales incorrectas, lista vacía y fallos de conexión tienen mensajes distintos. El objeto `access`, si aparece, no se interpreta ni se guarda como token.
 
 ```kotlin
 import java.io.IOException
 
 lifecycleScope.launch {
-    val response = todoApiRepository.obtenerTareas(token)
+    val usersResponse = todoApiRepository.obtenerUsuarios()
+    if (!usersResponse.isSuccessful) {
+        mostrarError("HTTP ${usersResponse.code()}")
+        return@launch
+    }
+    val user = usersResponse.body()
+        ?.firstOrNull { it.email.trim().equals(correo.trim(), ignoreCase = true) }
+        ?: return@launch
+    val login = todoApiRepository.iniciarSesion(
+        InicioSesionRequest(name = user.name, password = password)
+    )
+    if (!login.isSuccessful || login.body()?.success != true) return@launch
+    val response = todoApiRepository.obtenerTareas(user.id)
     if (!response.isSuccessful) {
         val detail = response.errorBody()?.string()
         mostrarError("HTTP ${response.code()}: ${detail ?: "Error del servidor"}")
@@ -362,125 +345,89 @@ lifecycleScope.launch {
 }
 ```
 
-La capa anterior está lista para utilizarse cuando haya un servidor real. La pantalla actual sigue usando Room para sus operaciones porque el proyecto no tiene todavía una URL ni una API real contra la cual probar la autenticación o el CRUD. No se inventó un servidor ni se sustituyeron las funciones locales por llamadas que fallarían.
+Esta consulta es de solo lectura y no cambia Room. Las funciones CRUD Retrofit usan UUID String y los campos reales del backend; la interfaz de gestión de tareas sigue usando Room y no realiza sincronización automática.
 
-# 4. Contrato propuesto para solicitar la API
+# 4. Contrato conocido del backend
 
-Este contrato es una propuesta para entregar al equipo que implementará el servidor. El servidor debe confirmar o ajustar las rutas, nombres de campos, reglas de validación, autenticación y códigos de respuesta antes de integrar la app.
+Este contrato se contrastó con la documentación del backend Node/Express/Prisma existente. El servidor no está dentro de este repositorio Android; la app usa los nombres y rutas siguientes.
 
-## 4.1 Requisitos generales
+## 4.1 Consideraciones generales
 
-- Base URL HTTPS, por ejemplo `https://servidor-de-la-institucion/v1/`.
-- JSON UTF-8 en solicitudes y respuestas.
-- Para rutas privadas, usar `Authorization: Bearer <token>`.
-- Identificar al propietario de las tareas usando el token autenticado, no un correo que el cliente pueda cambiar libremente.
-- Validar que el usuario autenticado solo consulte o modifique sus propias tareas.
-- Guardar contraseñas como hash seguro en el servidor; nunca devolverlas en respuestas.
-- Devolver errores JSON consistentes, por ejemplo:
+- Los IDs de usuario y tarea son UUID en forma de `String`.
+- Las solicitudes y respuestas usan JSON.
+- El backend no implementa autenticación/autorización para proteger las rutas. `GET /users` expone la lista de usuarios, y conocer un ID permite consultar/modificar recursos sin token.
+- `POST /auth/login` solo comprueba `{name,password}` y devuelve `{success:boolean}`. Puede incluir `access`, pero no es un token de autorización y Android no lo utiliza.
+- El servidor local conocido usa HTTP. La variante debug de Android permite HTTP para esta integración local; HTTP no cifra credenciales, así que úsalo solo en una red de pruebas confiable. La variante release no permite cleartext.
+- El servidor guarda la contraseña con hash, pero eso no cifra su transmisión por HTTP.
+
+## 4.2 Usuarios y login
+
+| Método | Ruta | Respuesta |
+|---|---|---|
+| `POST` | `/users` | `201` con `{id,name,email,photoUrl}` |
+| `GET` | `/users` | `200` con la lista de usuarios |
+| `GET` | `/users/{id}` | `200` con el usuario o `404` |
+| `PATCH` | `/users/{id}` | `200` con el usuario actualizado |
+| `DELETE` | `/users/{id}` | `204` |
+| `POST` | `/auth/login` | `200` con `{success:true|false}` |
+
+Registro usa `{name,email,password,photoUrl}`; `photoUrl` puede ser `""`. Para el login, Android obtiene el usuario por email y envía el `name` del usuario:
 
 ```json
 {
-  "codigo": "VALIDATION_ERROR",
-  "mensaje": "El título es obligatorio"
+  "name": "Ana",
+  "password": "contraseña"
 }
 ```
 
-## 4.2 Rutas de usuarios
-
-| Método | Ruta propuesta | Autenticación | Respuesta esperada |
-|---|---|---|---|
-| `POST` | `/auth/register` | No | `201` con usuario y token |
-| `POST` | `/auth/login` | No | `200` con usuario y token |
-| `GET` | `/users/me` | Sí | `200` con perfil actual |
-| `PUT` | `/users/me` | Sí | `200` con perfil actualizado |
-| `DELETE` | `/users/me` | Sí | `204` al eliminar la cuenta |
-
-Ejemplo de solicitud para iniciar sesión:
+Respuesta válida:
 
 ```json
-{
-  "correo": "ana@example.com",
-  "contrasena": "contraseña"
-}
+{ "success": true }
 ```
 
-Ejemplo de respuesta:
+Una respuesta HTTP `200` con `success:false` representa credenciales rechazadas; no se espera un token.
+
+## 4.3 Tareas
+
+| Método | Ruta | Respuesta |
+|---|---|---|
+| `GET` | `/users/{id}/tasks` | `200` con tareas del usuario (propias, asignadas o de sus grupos) |
+| `POST` | `/tasks` | `201` con la tarea creada |
+| `PATCH` | `/tasks/{id}` | `200` con la tarea actualizada |
+| `DELETE` | `/tasks/{id}` | `204` |
+
+El cuerpo de creación requiere `title` y `userId`; opcionalmente admite `description`, `completed`, `groupId`, `assigneeIds`, `fechaHora`, `estado`, `prioridad` y `categoria`. `PATCH` acepta campos editables parciales. La respuesta de tarea incluye `id`, `title`, `description`, `completed`, `fechaHora`, `estado`, `prioridad`, `categoria`, `userId`, `groupId` y `assigneeIds`.
+
+Ejemplo abreviado:
 
 ```json
 {
-  "usuario": {
-    "id": 23,
-    "nombre": "Ana",
-    "correo": "ana@example.com"
-  },
-  "token": "token-de-ejemplo"
-}
-```
-
-## 4.3 Rutas de tareas
-
-| Método | Ruta propuesta | Autenticación | Respuesta esperada |
-|---|---|---|---|
-| `GET` | `/tasks` | Sí | `200` con las tareas del usuario autenticado |
-| `POST` | `/tasks` | Sí | `201` con la tarea creada |
-| `PUT` | `/tasks/{id}` | Sí | `200` con la tarea actualizada |
-| `DELETE` | `/tasks/{id}` | Sí | `204` al eliminarla |
-
-Ejemplo de solicitud para crear una tarea:
-
-```json
-{
-  "titulo": "Preparar entrega",
-  "fechaHora": "2026-11-27T18:00:00Z",
+  "id": "uuid-de-tarea",
+  "title": "Preparar entrega",
+  "userId": "uuid-de-usuario",
+  "completed": false,
+  "fechaHora": "",
   "estado": "PENDIENTE",
-  "prioridad": "Alta",
-  "categoria": "Escuela"
+  "prioridad": "MEDIA",
+  "categoria": ""
 }
 ```
 
-Ejemplo de tarea devuelta por el servidor:
+Estados aceptados: `PENDIENTE`, `EN_PROGRESO`, `COMPLETADA`; `completed` debe coincidir con `COMPLETADA`. `fechaHora` admite vacío o fecha ISO; la prioridad es una etiqueta no vacía, con `MEDIA` por defecto. Los campos extendidos permiten conservar los datos de las tareas de la app.
 
-```json
-{
-  "id": 104,
-  "titulo": "Preparar entrega",
-  "fechaHora": "2026-11-27T18:00:00Z",
-  "completada": false,
-  "estado": "PENDIENTE",
-  "prioridad": "Alta",
-  "categoria": "Escuela"
-}
-```
-
-## 4.4 Códigos y validaciones que debe confirmar el servidor
-
-- `200`: consulta o actualización correcta.
-- `201`: usuario o tarea creados.
-- `204`: cuenta o tarea eliminadas sin cuerpo de respuesta.
-- `400`: datos faltantes o inválidos.
-- `401`: credenciales o token inválidos.
-- `404`: usuario o tarea no encontrados.
-- `409`: correo ya registrado o conflicto de datos.
-- `500`: error interno; la respuesta no debe revelar trazas ni secretos.
-- Título de tarea: de 1 a 120 caracteres.
-- Estado: `PENDIENTE`, `EN_PROGRESO` o `COMPLETADA`.
-- Prioridad: `Alta`, `Media` o `Baja`.
-- El servidor debe asociar cada tarea al usuario autenticado.
+**Límite de seguridad:** el login no otorga autorización; el servidor no valida propiedad de las tareas con una sesión. El verificador Android usa el login solo para validar credenciales y luego consulta por UUID. No debe interpretarse como protección de datos ni desplegarse como una API privada/segura.
 
 # 5. Cómo ejecutar y probar
 
-1. Abrir en Android Studio el proyecto `TodoList_AndroidStudio`.
-2. Sincronizar Gradle para descargar Retrofit y Gson.
-3. Ejecutar `testDebugUnitTest` o compilar la variante `app`.
-4. Antes de hacer una petición real, reemplazar `BASE_URL` por la URL HTTPS que entregue el servidor y confirmar el contrato de endpoints.
-5. Probar primero registro e inicio de sesión; conservar el token de la respuesta en almacenamiento seguro.
-6. Usar el token en `GET /tasks`, crear, actualizar y eliminar una tarea.
-7. Probar respuestas `400`, `401`, `404` y errores de servidor para que la interfaz muestre mensajes comprensibles.
+1. Abrir el proyecto Android y configurar `TODO_API_BASE_URL` con la URL base HTTP local del backend (terminada en `/`); no incluir credenciales en la URL.
+2. Ejecutar `testDebugUnitTest` y compilar `assembleDebug`.
+3. En **Configuración > Tareas**, elegir **Verificar API y consultar tareas** e ingresar el correo y la contraseña de una cuenta registrada en el backend.
+4. La app normaliza el correo, busca el usuario por `GET /users`, envía `POST /auth/login` con `{name,password}` y, si `success` es `true`, consulta `GET /users/{id}/tasks`. Muestra carga, errores HTTP/red, rechazo de credenciales, lista vacía o títulos/estados de tareas.
+5. Esta comprobación remota es de solo lectura. No guarda la contraseña ni modifica Room. No hay token, ni autorización de rutas.
 
-La compilación del código se verificó con `testDebugUnitTest`. No se pudo verificar una llamada HTTP real porque todavía no existe servidor ni URL de API.
+La URL configurada y una cuenta válida del backend son necesarias para obtener éxito. El backend no forma parte de este repositorio Android; sin esos recursos se pueden verificar compilación, pruebas unitarias y manejo de respuestas, pero no una respuesta HTTP real.
 
 # 6. Estado y limitación del proyecto
 
-La aplicación ya tenía una base de datos local Room para usuarios y tareas. Esta actividad agrega la configuración Retrofit, los modelos, la interfaz HTTP, el repositorio de solicitudes y el permiso de Internet. Room se conserva para no romper la aplicación actual.
-
-Para que las tareas se sincronicen realmente entre dispositivos, falta que el responsable del servidor entregue la URL base y confirme o implemente el contrato de la sección 4. En ese momento se conectará el flujo de inicio de sesión y las operaciones de tareas a `TodoApiRepository`, y se decidirá cómo migrar los datos locales existentes.
+La aplicación usa Room para las cuentas y tareas locales. Retrofit permite comprobar credenciales y consultar tareas remotas desde Configuración, sin cambiar la fuente local ni guardar la contraseña. Aunque `TodoApiRepository` declara llamadas CRUD, esas operaciones todavía no están conectadas a los botones CRUD de tareas; esta versión no sincroniza automáticamente. El backend tampoco protege las rutas con autenticación/token.

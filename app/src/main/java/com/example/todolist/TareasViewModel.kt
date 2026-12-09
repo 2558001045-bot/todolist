@@ -17,6 +17,7 @@ class TareasViewModel(private val repository: TareaRepository) : ViewModel() {
     private var busqueda = ""
     private var orden = OrdenTareas.RECIENTES
     private var mostrarCompletadas = true
+    private var mostrarPapelera = false
 
     fun iniciar(correoUsuario: String) {
         correo = correoUsuario.trim().lowercase(Locale.ROOT)
@@ -44,6 +45,12 @@ class TareasViewModel(private val repository: TareaRepository) : ViewModel() {
         actualizarLista()
     }
 
+    fun definirPapelera(mostrar: Boolean) {
+        if (mostrarPapelera == mostrar) return
+        mostrarPapelera = mostrar
+        actualizarLista()
+    }
+
     fun crear(tarea: TareaEntity, callback: (Result<Unit>) -> Unit) {
         repository.insertar(tarea, callback)
     }
@@ -54,6 +61,14 @@ class TareasViewModel(private val repository: TareaRepository) : ViewModel() {
 
     fun eliminar(id: Int, callback: (Result<Unit>) -> Unit) {
         repository.eliminar(id, correo, callback)
+    }
+
+    fun restaurar(id: Int, callback: (Result<Unit>) -> Unit) {
+        repository.restaurar(id, correo, callback)
+    }
+
+    fun eliminarDefinitivamente(id: Int, callback: (Result<Unit>) -> Unit) {
+        repository.eliminarDefinitivamente(id, correo, callback)
     }
 
     fun refrescar() {
@@ -74,7 +89,14 @@ class TareasViewModel(private val repository: TareaRepository) : ViewModel() {
             mutableTareas.value = emptyList()
             return
         }
-        repository.buscar(correo, mostrarCompletadas, filtroEstado, busqueda, orden) { result ->
+        repository.buscar(
+            correo,
+            mostrarCompletadas,
+            mostrarPapelera,
+            filtroEstado,
+            busqueda,
+            orden
+        ) { result ->
             result.onSuccess { mutableTareas.value = it }
                 .onFailure {
                     mutableTareas.value = emptyList()

@@ -3,20 +3,16 @@ package com.example.todolist
 import android.os.Handler
 import android.os.Looper
 import com.example.todolist.api.GuardarTareaRequest
-import com.example.todolist.api.TareaApi
 import com.example.todolist.api.TodoApiRepository
-import java.text.DateFormat
-import java.text.ParsePosition
-import java.text.SimpleDateFormat
+import kotlinx.coroutines.runBlocking
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import kotlinx.coroutines.runBlocking
 
 class TareaRepository(
     private val database: AppDatabase,
-    private val serverUserId: String,
-    private val api: TodoApiRepository = TodoApiRepository()
+    private val serverUserId: String = "",
+    private val apiRepository: TodoApiRepository = TodoApiRepository()
 ) {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -24,6 +20,7 @@ class TareaRepository(
     fun buscar(
         correo: String,
         mostrarCompletadas: Boolean,
+        mostrarPapelera: Boolean,
         estado: EstadoTarea?,
         query: String,
         orden: OrdenTareas,
@@ -31,7 +28,17 @@ class TareaRepository(
     ) {
         executor.execute {
             val result = captureResult {
-                buscarLocal(correo, mostrarCompletadas, estado, query, orden)
+                if (mostrarPapelera) {
+                    database.tareaDao().buscarPapelera(correo, query.trim(), orden.name)
+                } else {
+                    database.tareaDao().buscarTareas(
+                        correo,
+                        mostrarCompletadas,
+                        estado?.name,
+                        query.trim(),
+                        orden.name
+                    )
+                }
             }
             mainHandler.post { callback(result) }
         }
@@ -47,22 +54,54 @@ class TareaRepository(
     ) {
         executor.execute {
             val result = captureResult {
-                val localTasks = database.tareaDao().tareasDeUsuario(correo)
-                val cachedByServerId = localTasks.mapNotNull { task ->
-                    task.serverId?.let { it to task }
-                }.toMap()
-                val remoteTasks = runBlocking { api.obtenerTareas(serverUserId) }
-
-                database.runInTransaction {
-                    database.tareaDao().eliminarTareasRemotas(correo)
-                    remoteTasks.forEach { remote ->
-                        database.tareaDao().guardarTarea(remote.toLocalTask(
-                            correo = correo,
-                            cached = cachedByServerId[remote.id]
-                        ))
+                if (serverUserId.isNotBlank()) {
+                    val remoteTasks = runBlocking { apiRepository.obtenerTareas(serverUserId) }
+                    for (remote in remoteTasks) {
+                        val estadoStr = if (remote.estado != null) mapEstado(remote.estado, remote.completed) else null
+                        val prioridadStr = if (remote.prioridad != null) mapPrioridad(remote.prioridad) else null
+                        val categoriaStr = if (remote.categoria != null) mapCategoria(remote.categoria) else null
+                        val existing = database.tareaDao().buscarPorServerId(correo, remote.id)
+                        if (existing != null) {
+                            val finalEstado = estadoStr ?: (if (remote.completed != null) (if (remote.completed) EstadoTarea.COMPLETADA.name else EstadoTarea.PENDIENTE.name) else existing.estado)
+                            val finalCompletada = finalEstado == EstadoTarea.COMPLETADA.name
+                            database.tareaDao().actualizarTarea(
+                                id = existing.id,
+                                correo = correo,
+                                titulo = remote.title,
+                                fechaHora = remote.fechaHora ?: existing.fechaHora,
+                                completada = finalCompletada,
+                                estado = finalEstado,
+                                prioridad = prioridadStr ?: existing.prioridad,
+                                categoria = categoriaStr ?: existing.categoria,
+                                descripcion = remote.description ?: existing.descripcion,
+                                serverId = remote.id
+                            )
+                        } else {
+                            val finalEstado = estadoStr ?: mapEstado(remote.estado, remote.completed)
+                            val finalCompletada = finalEstado == EstadoTarea.COMPLETADA.name
+                            database.tareaDao().insertarTarea(
+                                TareaEntity(
+                                    titulo = remote.title,
+                                    fechaHora = remote.fechaHora ?: "",
+                                    completada = finalCompletada,
+                                    estado = finalEstado,
+                                    prioridad = prioridadStr ?: "Media",
+                                    categoria = categoriaStr ?: "General",
+                                    propietarioEmail = correo,
+                                    descripcion = remote.description ?: "",
+                                    serverId = remote.id
+                                )
+                            )
+                        }
                     }
                 }
-                buscarLocal(correo, mostrarCompletadas, estado, query, orden)
+                database.tareaDao().buscarTareas(
+                    correo,
+                    mostrarCompletadas,
+                    estado?.name,
+                    query.trim(),
+                    orden.name
+                )
             }
             mainHandler.post { callback(result) }
         }
@@ -72,20 +111,21 @@ class TareaRepository(
         executor.execute {
             val result = captureResult {
                 TareaValidator.validar(tarea)
-                val remote = runBlocking {
-                    api.crearTarea(
-                        GuardarTareaRequest(
-                            title = tarea.titulo.trim(),
-                            userId = serverUserId,
-                            completed = tarea.completada,
-                            fechaHora = fechaHoraIso(tarea.fechaHora),
-                            estado = tarea.estado,
-                            prioridad = tarea.prioridad,
-                            categoria = tarea.categoria.trim()
-                        )
+                val serverId = if (serverUserId.isNotBlank()) {
+                    val request = GuardarTareaRequest(
+                        title = tarea.titulo.trim(),
+                        userId = serverUserId,
+                        description = tarea.descripcion.trim().takeIf { it.isNotBlank() },
+                        completed = tarea.completada || tarea.estado == EstadoTarea.COMPLETADA.name,
+                        fechaHora = toIsoString(tarea.fechaHora),
+                        estado = tarea.estado,
+                        prioridad = tarea.prioridad,
+                        categoria = tarea.categoria.trim()
                     )
-                }
-                database.tareaDao().insertarTarea(tarea.copy(serverId = remote.id))
+                    val created = runBlocking { apiRepository.crearTarea(request) }
+                    created.id
+                } else null
+                database.tareaDao().insertarTarea(tarea.copy(serverId = serverId))
                 Unit
             }
             mainHandler.post { callback(result) }
@@ -96,25 +136,34 @@ class TareaRepository(
         executor.execute {
             val result = captureResult {
                 TareaValidator.validar(tarea)
-                val serverId = tarea.serverId
-                if (serverId == null) {
-                    actualizarLocal(tarea)
-                } else {
-                    runBlocking {
-                        api.actualizarTarea(
-                            serverId,
-                            GuardarTareaRequest(
-                                title = tarea.titulo.trim(),
-                                completed = tarea.completada,
-                                fechaHora = fechaHoraIso(tarea.fechaHora),
-                                estado = tarea.estado,
-                                prioridad = tarea.prioridad,
-                                categoria = tarea.categoria.trim()
-                            )
-                        )
-                    }
-                    actualizarLocal(tarea)
+                val correo = requireNotNull(tarea.propietarioEmail)
+                val localTask = database.tareaDao().buscarTarea(tarea.id, correo)
+                val serverId = tarea.serverId ?: localTask?.serverId
+                if (serverUserId.isNotBlank() && !serverId.isNullOrBlank()) {
+                    val request = GuardarTareaRequest(
+                        title = tarea.titulo.trim(),
+                        userId = serverUserId,
+                        description = tarea.descripcion.trim().takeIf { it.isNotBlank() },
+                        completed = tarea.completada || tarea.estado == EstadoTarea.COMPLETADA.name,
+                        fechaHora = toIsoString(tarea.fechaHora),
+                        estado = tarea.estado,
+                        prioridad = tarea.prioridad,
+                        categoria = tarea.categoria.trim()
+                    )
+                    runBlocking { apiRepository.actualizarTarea(serverId, request) }
                 }
+                check(database.tareaDao().actualizarTarea(
+                    id = tarea.id,
+                    correo = correo,
+                    titulo = tarea.titulo.trim(),
+                    fechaHora = tarea.fechaHora,
+                    completada = tarea.estado == EstadoTarea.COMPLETADA.name,
+                    estado = tarea.estado,
+                    prioridad = tarea.prioridad,
+                    categoria = tarea.categoria.trim(),
+                    descripcion = tarea.descripcion.trim(),
+                    serverId = serverId
+                ) == 1) { "La tarea ya no existe o no pertenece a esta cuenta." }
                 Unit
             }
             mainHandler.post { callback(result) }
@@ -124,12 +173,40 @@ class TareaRepository(
     fun eliminar(id: Int, correo: String, callback: (Result<Unit>) -> Unit) {
         executor.execute {
             val result = captureResult {
-                val task = requireNotNull(database.tareaDao().buscarTarea(id, correo)) {
+                val localTask = database.tareaDao().buscarTarea(id, correo)
+                if (serverUserId.isNotBlank() && localTask?.serverId != null) {
+                    runCatching { runBlocking { apiRepository.eliminarTarea(localTask.serverId) } }
+                }
+                check(database.tareaDao().moverAPapelera(id, correo) == 1) {
                     "La tarea ya no existe o no pertenece a esta cuenta."
                 }
-                task.serverId?.let { serverId -> runBlocking { api.eliminarTarea(serverId) } }
-                check(database.tareaDao().eliminarTareaLocal(id, correo) == 1) {
-                    "La tarea ya no existe o no pertenece a esta cuenta."
+                Unit
+            }
+            mainHandler.post { callback(result) }
+        }
+    }
+
+    fun restaurar(id: Int, correo: String, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = captureResult {
+                check(database.tareaDao().restaurarTarea(id, correo) == 1) {
+                    "La tarea ya no está en la papelera o no pertenece a esta cuenta."
+                }
+                Unit
+            }
+            mainHandler.post { callback(result) }
+        }
+    }
+
+    fun eliminarDefinitivamente(id: Int, correo: String, callback: (Result<Unit>) -> Unit) {
+        executor.execute {
+            val result = captureResult {
+                val localTask = database.tareaDao().buscarTarea(id, correo)
+                if (serverUserId.isNotBlank() && localTask?.serverId != null) {
+                    runCatching { runBlocking { apiRepository.eliminarTarea(localTask.serverId) } }
+                }
+                check(database.tareaDao().eliminarDefinitivamente(id, correo) == 1) {
+                    "La tarea ya no está en la papelera o no pertenece a esta cuenta."
                 }
                 Unit
             }
@@ -141,90 +218,37 @@ class TareaRepository(
         executor.shutdown()
     }
 
-    private fun buscarLocal(
-        correo: String,
-        mostrarCompletadas: Boolean,
-        estado: EstadoTarea?,
-        query: String,
-        orden: OrdenTareas
-    ) = database.tareaDao().buscarTareas(
-        correo,
-        mostrarCompletadas,
-        estado?.name,
-        query.trim(),
-        orden.name
-    )
-
-    private fun actualizarLocal(tarea: TareaEntity) {
-        check(database.tareaDao().actualizarTarea(
-            id = tarea.id,
-            correo = requireNotNull(tarea.propietarioEmail),
-            titulo = tarea.titulo.trim(),
-            fechaHora = tarea.fechaHora,
-            completada = tarea.estado == EstadoTarea.COMPLETADA.name,
-            estado = tarea.estado,
-            prioridad = tarea.prioridad,
-            categoria = tarea.categoria.trim()
-        ) == 1) { "La tarea ya no existe o no pertenece a esta cuenta." }
-    }
-
-    private fun fechaHoraIso(value: String): String {
-        val trimmed = value.trim()
-        if (trimmed.isEmpty()) return ""
-        if (ISO_DATE_TIME.matches(trimmed)) return trimmed
-
-        val date = sequenceOf(
-            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT),
-            DateFormat.getDateInstance(DateFormat.SHORT),
-            SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
-        ).mapNotNull { format ->
-            val position = ParsePosition(0)
-            format.parse(trimmed, position)?.takeIf { position.index == trimmed.length }
-        }.firstOrNull() ?: throw IllegalArgumentException(
-            "La fecha de la tarea no se puede convertir a ISO 8601."
-        )
-        return SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).format(date)
-    }
-
-    private fun TareaApi.toLocalTask(correo: String, cached: TareaEntity?): TareaEntity {
-        val estadoRemoto = estado?.takeIf { value ->
-            EstadoTarea.entries.any { it.name == value.uppercase(Locale.ROOT) }
-        }?.uppercase(Locale.ROOT)
-        val prioridadLocal = when (prioridad?.uppercase(Locale.ROOT)) {
-            "ALTA" -> "Alta"
-            "MEDIA" -> "Media"
-            "BAJA" -> "Baja"
-            else -> null
+    private fun mapPrioridad(prioridad: String?): String = when (prioridad?.trim()?.uppercase(Locale.ROOT)) {
+        "ALTA" -> "Alta"
+        "MEDIA" -> "Media"
+        "BAJA" -> "Baja"
+        else -> when (prioridad?.trim()) {
+            "Alta" -> "Alta"
+            "Media" -> "Media"
+            "Baja" -> "Baja"
+            else -> "Media"
         }
-        val status = when {
-            completed == true || estadoRemoto == EstadoTarea.COMPLETADA.name ->
-                EstadoTarea.COMPLETADA.name
-            estadoRemoto != null -> estadoRemoto
-            completed == false && cached?.estado == EstadoTarea.COMPLETADA.name ->
-                EstadoTarea.PENDIENTE.name
-            cached?.estado == EstadoTarea.EN_PROGRESO.name -> EstadoTarea.EN_PROGRESO.name
-            cached?.estado == EstadoTarea.COMPLETADA.name -> EstadoTarea.COMPLETADA.name
-            else -> EstadoTarea.PENDIENTE.name
-        }
-        return TareaEntity(
-            id = cached?.id ?: 0,
-            titulo = title,
-            fechaHora = fechaHora?.takeIf(String::isNotBlank) ?: cached?.fechaHora ?: "",
-            completada = status == EstadoTarea.COMPLETADA.name,
-            estado = status,
-            prioridad = prioridadLocal ?: cached?.prioridad ?: "Media",
-            categoria = categoria?.takeIf(String::isNotBlank)
-                ?: cached?.categoria?.takeIf(String::isNotBlank)
-                ?: "General",
-            propietarioEmail = correo,
-            createdAt = cached?.createdAt ?: System.currentTimeMillis(),
-            serverId = id
-        )
     }
 
-    private companion object {
-        val ISO_DATE_TIME = Regex(
-            """\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?"""
-        )
+    private fun mapCategoria(categoria: String?): String =
+        categoria?.trim()?.takeIf { it.isNotBlank() } ?: "General"
+
+    private fun mapEstado(estado: String?, completed: Boolean?): String {
+        val normalized = estado?.trim()?.uppercase(Locale.ROOT)
+        return when (normalized) {
+            EstadoTarea.PENDIENTE.name -> EstadoTarea.PENDIENTE.name
+            EstadoTarea.EN_PROGRESO.name -> EstadoTarea.EN_PROGRESO.name
+            EstadoTarea.COMPLETADA.name -> EstadoTarea.COMPLETADA.name
+            else -> if (completed == true) EstadoTarea.COMPLETADA.name else EstadoTarea.PENDIENTE.name
+        }
+    }
+
+    private fun toIsoString(fechaHora: String): String {
+        if (fechaHora.isBlank()) return ""
+        if (fechaHora.contains("T")) return fechaHora
+        if (fechaHora.matches(Regex("""\d{4}-\d{2}-\d{2}"""))) {
+            return "${fechaHora}T00:00:00.000Z"
+        }
+        return fechaHora
     }
 }
