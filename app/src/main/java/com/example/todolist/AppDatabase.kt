@@ -44,7 +44,8 @@ data class TareaEntity(
     @ColumnInfo(defaultValue = "''")
     val descripcion: String = "",
     @ColumnInfo(defaultValue = "0")
-    val eliminada: Boolean = false
+    val eliminada: Boolean = false,
+    val serverId: String? = null
 )
 
 enum class EstadoTarea {
@@ -113,6 +114,15 @@ interface TareaDao {
     )
     fun buscarPapelera(correo: String, busqueda: String, orden: String): List<TareaEntity>
 
+    @Query("SELECT * FROM tabla_tareas WHERE propietarioEmail = :correo AND eliminada = 0")
+    fun tareasDeUsuario(correo: String): List<TareaEntity>
+
+    @Query("SELECT * FROM tabla_tareas WHERE id = :id AND propietarioEmail = :correo AND eliminada = 0 LIMIT 1")
+    fun buscarTarea(id: Int, correo: String): TareaEntity?
+
+    @Query("SELECT * FROM tabla_tareas WHERE propietarioEmail = :correo AND serverId = :serverId LIMIT 1")
+    fun buscarPorServerId(correo: String, serverId: String): TareaEntity?
+
     @Insert
     fun insertarTarea(tarea: TareaEntity): Long
 
@@ -125,7 +135,8 @@ interface TareaDao {
             estado = :estado,
             prioridad = :prioridad,
             categoria = :categoria,
-            descripcion = :descripcion
+            descripcion = :descripcion,
+            serverId = COALESCE(:serverId, serverId)
         WHERE id = :id AND propietarioEmail = :correo
         """
     )
@@ -138,7 +149,8 @@ interface TareaDao {
         estado: String,
         prioridad: String,
         categoria: String,
-        descripcion: String
+        descripcion: String,
+        serverId: String? = null
     ): Int
 
     @Query(
@@ -289,6 +301,8 @@ abstract class AppDatabase : RoomDatabase() {
                 )
             }
         }
+
+        fun migrations(): Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 
         @Volatile
         private var INSTANCE: AppDatabase? = null

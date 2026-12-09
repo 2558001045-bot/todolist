@@ -20,8 +20,11 @@ data class InicioSesionRequest(
 )
 
 data class InicioSesionResponse(
-    val success: Boolean
+    val success: Boolean,
+    val access: String? = null
 )
+
+typealias InicioSesionApiResponse = InicioSesionResponse
 
 data class TareaApi(
     val id: String,

@@ -17,6 +17,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.lifecycleScope
+import com.example.todolist.api.ApiHttpException
 import com.example.todolist.api.InicioSesionRequest
 import com.example.todolist.api.TodoApiRepository
 import com.google.gson.JsonParseException
@@ -143,18 +144,7 @@ class ConfiguracionActivity : AppCompatActivity() {
             try {
                 val api = TodoApiRepository()
                 val normalizedEmail = email.trim().lowercase(Locale.ROOT)
-                val usersResponse = api.obtenerUsuarios()
-                if (!usersResponse.isSuccessful) {
-                    usersResponse.errorBody()?.close()
-                    tvEstadoServidor.text =
-                        getString(R.string.api_users_http_error, usersResponse.code())
-                    return@launch
-                }
-                val users = usersResponse.body()
-                if (users == null) {
-                    tvEstadoServidor.text = getString(R.string.api_invalid_response)
-                    return@launch
-                }
+                val users = api.obtenerUsuarios()
                 val user = users.firstOrNull {
                     it.email.trim().lowercase(Locale.ROOT) == normalizedEmail
                 }
@@ -163,35 +153,15 @@ class ConfiguracionActivity : AppCompatActivity() {
                     return@launch
                 }
 
-                val login = api.iniciarSesion(InicioSesionRequest(user.name, password))
-                if (!login.isSuccessful) {
-                    login.errorBody()?.close()
-                    tvEstadoServidor.text = getString(R.string.api_login_http_error, login.code())
-                    return@launch
-                }
-                val loginResult = login.body()
-                if (loginResult == null) {
-                    tvEstadoServidor.text = getString(R.string.api_invalid_response)
-                    return@launch
-                }
+                val loginResult = api.iniciarSesion(InicioSesionRequest(user.name, password))
                 if (!loginResult.success) {
                     tvEstadoServidor.text = getString(R.string.api_login_rejected)
                     return@launch
                 }
 
-                val response = api.obtenerTareas(user.id)
-                if (!response.isSuccessful) {
-                    response.errorBody()?.close()
-                    tvEstadoServidor.text = getString(R.string.api_tasks_http_error, response.code())
-                    return@launch
-                }
-                val tasks = response.body()
-                if (tasks == null) {
-                    tvEstadoServidor.text = getString(R.string.api_invalid_response)
-                    return@launch
-                }
+                val tasks = api.obtenerTareas(user.id)
                 if (tasks.isEmpty()) {
-                    tvEstadoServidor.text = getString(R.string.api_empty_success, response.code())
+                    tvEstadoServidor.text = getString(R.string.api_empty_success, 200)
                 } else {
                     val preview = tasks.take(3).joinToString(" · ") { task ->
                         val state = task.estado?.takeIf { it.isNotBlank() }
@@ -199,17 +169,19 @@ class ConfiguracionActivity : AppCompatActivity() {
                         "${task.title} ($state)"
                     }
                     tvEstadoServidor.text =
-                        getString(R.string.api_success, response.code(), tasks.size, preview)
+                        getString(R.string.api_success, 200, tasks.size, preview)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: IOException) {
+            } catch (error: ApiHttpException) {
+                tvEstadoServidor.text = error.message ?: getString(R.string.api_configuration_error)
+            } catch (_: IOException) {
                 tvEstadoServidor.text = getString(R.string.api_connection_error)
-            } catch (error: IllegalStateException) {
+            } catch (_: IllegalStateException) {
                 tvEstadoServidor.text = getString(R.string.api_configuration_error)
-            } catch (error: IllegalArgumentException) {
+            } catch (_: IllegalArgumentException) {
                 tvEstadoServidor.text = getString(R.string.api_configuration_error)
-            } catch (error: JsonParseException) {
+            } catch (_: JsonParseException) {
                 tvEstadoServidor.text = getString(R.string.api_invalid_response)
             } finally {
                 if (!isDestroyed) {
@@ -258,7 +230,7 @@ class ConfiguracionActivity : AppCompatActivity() {
 
                 override fun onItemSelected(
                     parent: android.widget.AdapterView<*>?,
-                    view: android.view.View?,
+                    view: View?,
                     position: Int,
                     id: Long
                 ) {
